@@ -88,9 +88,9 @@ fn launch(
     install_dir: &Path,
     fetcher: Box<dyn Fetcher>,
 ) -> Result<i32, String> {
-    if !cfg!(windows) {
+    if !cfg!(windows) && !cfg!(target_os = "linux") {
         return Err(
-            "Doogle Pro launches Ungoogled Chromium for Windows x64. This command is running on another operating system. Use the Windows package on the PC where you want the browser."
+            "Doogle Pro launches Ungoogled Chromium on Windows x64 and Linux x86_64. This command is running on another operating system."
                 .into(),
         );
     }
@@ -216,6 +216,8 @@ fn launch(
     };
     #[cfg(windows)]
     register_theme_extensions(layout);
+    #[cfg(target_os = "linux")]
+    apply_linux_policies(layout);
     let mut browser = match process::spawn_hidden(&plan.chrome, &plan.args) {
         Ok(child) => child,
         Err(err) => {
@@ -303,24 +305,44 @@ fn wait_until_healthy(port: u16) -> bool {
 
 fn open_secondary(layout: &Layout, cli: &Cli, port: u16) -> Result<i32, String> {
     let log_path = layout.log_path();
-    let Some(chrome) = engine::current_chrome(&layout.engine_root()) else {
+    if engine::current_chrome(&layout.engine_root()).is_none() {
         append_log(
             &log_path,
             "Doogle Pro is already starting. The browser opens when the engine is ready.",
         );
         return Ok(0);
-    };
-    let mut args = vec![format!(
-        "--user-data-dir={}",
-        layout.profile_root().display()
-    )];
-    if cli.action == Action::Settings || cli.urls.is_empty() {
-        args.push(format!("http://127.0.0.1:{port}/"));
     }
-    args.extend(cli.urls.iter().cloned());
-    process::spawn_detached(&chrome, &args)?;
-    append_log(&log_path, "opened another browser window");
+    let settings = Settings::load(&layout.settings_path())?;
+    let mut urls = Vec::new();
+    if cli.action == Action::Settings || cli.urls.is_empty() {
+        urls.push(format!("http://127.0.0.1:{port}/"));
+    }
+    urls.extend(cli.urls.iter().cloned());
+    let plan = build_launch_plan(layout, &settings, &urls, cli.private, port)?;
+    process::spawn_detached(&plan.chrome, &plan.args)?;
+    append_log(
+        &log_path,
+        "opened another browser window with the same profile and extension flags",
+    );
     Ok(0)
+}
+
+pub fn secondary_launch_args(
+    layout: &Layout,
+    settings: &Settings,
+    urls: &[String],
+    private: bool,
+    port: u16,
+) -> Result<Vec<String>, String> {
+    Ok(build_launch_plan(layout, settings, urls, private, port)?.args)
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_policies(layout: &Layout) {
+    let dirs = crate::linux::LinuxDirs::from_env();
+    if let Err(err) = crate::linux::write_chromium_policies(&dirs, &layout.policy_path()) {
+        append_log(&layout.log_path(), &format!("linux policy copy skipped: {err}"));
+    }
 }
 
 pub fn startup_urls(
@@ -602,8 +624,9 @@ mod tests {
         let layout = Layout::new(&dir);
         layout.ensure().unwrap();
         fs::create_dir_all(layout.engine_root().join("current")).unwrap();
+        let chrome_name = if cfg!(windows) { "chrome.exe" } else { "chrome" };
         fs::write(
-            layout.engine_root().join("current").join("chrome.exe"),
+            layout.engine_root().join("current").join(chrome_name),
             b"chrome",
         )
         .unwrap();
@@ -648,6 +671,10 @@ mod tests {
         assert!(restored.is_empty());
         let plan = build_launch_plan(&layout, &settings, &restored, false, 47331).unwrap();
         assert!(plan.args.iter().all(|arg| !arg.contains("facebook.com")));
+        let secondary = secondary_launch_args(&layout, &settings, &[], false, 47331).unwrap();
+        assert!(secondary.iter().any(|arg| arg.starts_with("--user-data-dir=")));
+        assert!(secondary.iter().any(|arg| arg.starts_with("--load-extension=")));
+        assert!(secondary.iter().any(|arg| arg.contains("privacy-shield")));
         let first = urls_for_chrome(Vec::new(), &pins, true, false);
         assert!(first.iter().any(|url| url.contains("facebook.com")));
         let explicit = urls_for_chrome(Vec::new(), &pins, false, true);
@@ -658,6 +685,10 @@ mod tests {
 fn detected_ram_bytes() -> u64 {
     #[cfg(windows)]
     if let Some(bytes) = crate::winicon::total_physical_bytes() {
+        return bytes;
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(bytes) = crate::linux::total_physical_bytes() {
         return bytes;
     }
     16 * 1024 * 1024 * 1024

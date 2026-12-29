@@ -7,9 +7,38 @@ use crate::checksum::normalize_sha256;
 
 pub const ENGINE_RELEASE_API: &str =
     "https://api.github.com/repos/ungoogled-software/ungoogled-chromium-windows/releases/latest";
+pub const ENGINE_RELEASE_API_LINUX: &str =
+    "https://api.github.com/repos/ungoogled-software/ungoogled-chromium-portablelinux/releases/latest";
 pub const UBLOCK_RELEASE_API: &str = "https://api.github.com/repos/gorhill/uBlock/releases/latest";
 pub const WEBSTORE_RELEASE_API: &str =
     "https://api.github.com/repos/NeverDecaf/chromium-web-store/releases/latest";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostPlatform {
+    Windows,
+    Linux,
+}
+
+impl HostPlatform {
+    pub fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+pub fn engine_release_api() -> &'static str {
+    engine_release_api_for(HostPlatform::current())
+}
+
+pub fn engine_release_api_for(platform: HostPlatform) -> &'static str {
+    match platform {
+        HostPlatform::Windows => ENGINE_RELEASE_API,
+        HostPlatform::Linux => ENGINE_RELEASE_API_LINUX,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteAsset {
@@ -29,11 +58,25 @@ pub struct AppManifest {
 }
 
 pub fn select_engine_asset(release_json: &str) -> Result<RemoteAsset, String> {
-    select_asset(
-        release_json,
-        is_windows_x64_engine_zip,
-        "Ungoogled Chromium Windows x64 zip",
-    )
+    select_engine_asset_for(release_json, HostPlatform::current())
+}
+
+pub fn select_engine_asset_for(
+    release_json: &str,
+    platform: HostPlatform,
+) -> Result<RemoteAsset, String> {
+    match platform {
+        HostPlatform::Windows => select_asset(
+            release_json,
+            is_windows_x64_engine_zip,
+            "Ungoogled Chromium Windows x64 zip",
+        ),
+        HostPlatform::Linux => select_asset(
+            release_json,
+            is_linux_x64_engine_tar,
+            "Ungoogled Chromium Linux x86_64 tar.xz",
+        ),
+    }
 }
 
 pub fn select_webstore_asset(release_json: &str) -> Result<RemoteAsset, String> {
@@ -88,6 +131,14 @@ pub fn is_windows_x64_engine_zip(name: &str) -> bool {
     name.starts_with("ungoogled-chromium_")
         && name.ends_with("_windows_x64.zip")
         && !name.contains("installer")
+}
+
+pub fn is_linux_x64_engine_tar(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with("ungoogled-chromium-")
+        && name.ends_with("-x86_64_linux.tar.xz")
+        && !name.contains("arm64")
+        && !name.contains("appimage")
 }
 
 pub fn is_ublock_chromium_zip(name: &str) -> bool {
@@ -253,9 +304,17 @@ pub fn github_releases_api(repo: &str) -> Result<String, String> {
 /// then a newer pre-release when that is the only update. A pre-release build
 /// follows the highest SemVer, so `1.0.3` replaces `1.0.3-rc1`.
 pub fn select_best_setup_release(body: &str, current: &str) -> Result<SetupRelease, String> {
+    select_best_setup_release_for(body, current, HostPlatform::current())
+}
+
+pub fn select_best_setup_release_for(
+    body: &str,
+    current: &str,
+    platform: HostPlatform,
+) -> Result<SetupRelease, String> {
     let value: Value = serde_json::from_str(body).map_err(|err| format!("release JSON is invalid: {err}"))?;
     if value.is_object() {
-        return parse_setup_release(body);
+        return parse_setup_release_for(body, platform);
     }
     let releases = value
         .as_array()
@@ -266,7 +325,7 @@ pub fn select_best_setup_release(body: &str, current: &str) -> Result<SetupRelea
             continue;
         }
         let text = serde_json::to_string(release).unwrap_or_default();
-        if let Ok(setup) = parse_setup_release(&text) {
+        if let Ok(setup) = parse_setup_release_for(&text, platform) {
             let flagged = release.get("prerelease").and_then(Value::as_bool).unwrap_or(false);
             parsed.push((setup, flagged || crate::version::is_prerelease(&parsed_version_of(release))));
         }
@@ -312,6 +371,10 @@ fn parsed_version_of(release: &Value) -> String {
 }
 
 pub fn parse_setup_release(body: &str) -> Result<SetupRelease, String> {
+    parse_setup_release_for(body, HostPlatform::current())
+}
+
+pub fn parse_setup_release_for(body: &str, platform: HostPlatform) -> Result<SetupRelease, String> {
     let value: Value = serde_json::from_str(body).map_err(|err| format!("release JSON is invalid: {err}"))?;
     let tag = value
         .get("tag_name")
@@ -329,8 +392,18 @@ pub fn parse_setup_release(body: &str) -> Result<SetupRelease, String> {
         .ok_or_else(|| "release has no assets".to_string())?;
     let setup = assets
         .iter()
-        .filter(|asset| is_setup_package(asset.get("name").and_then(Value::as_str).unwrap_or("")))
-        .max_by_key(|asset| setup_rank(asset.get("name").and_then(Value::as_str).unwrap_or("")))
+        .filter(|asset| {
+            is_setup_package_for(
+                asset.get("name").and_then(Value::as_str).unwrap_or(""),
+                platform,
+            )
+        })
+        .max_by_key(|asset| {
+            setup_rank_for(
+                asset.get("name").and_then(Value::as_str).unwrap_or(""),
+                platform,
+            )
+        })
         .ok_or_else(|| "release has no Doogle Pro installer asset".to_string())?;
     let checksum = assets.iter().find(|asset| {
         is_checksum_asset(asset.get("name").and_then(Value::as_str).unwrap_or(""))
@@ -358,7 +431,14 @@ pub fn parse_setup_release(body: &str) -> Result<SetupRelease, String> {
     })
 }
 
-fn is_setup_package(name: &str) -> bool {
+fn is_setup_package_for(name: &str, platform: HostPlatform) -> bool {
+    match platform {
+        HostPlatform::Windows => is_windows_setup_package(name),
+        HostPlatform::Linux => is_linux_setup_package(name),
+    }
+}
+
+fn is_windows_setup_package(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let archive = name.ends_with(".zip") || name.ends_with(".exe");
     if !archive {
@@ -368,7 +448,28 @@ fn is_setup_package(name: &str) -> bool {
     installer && (name.contains("windows") || name.ends_with(".exe"))
 }
 
-fn setup_rank(name: &str) -> u8 {
+fn is_linux_setup_package(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("dooglepro-installer")
+        && name.contains("linux-x86_64")
+        && (name.ends_with(".tar.gz") || name.ends_with(".tgz"))
+}
+
+fn setup_rank_for(name: &str, platform: HostPlatform) -> u8 {
+    match platform {
+        HostPlatform::Windows => setup_rank_windows(name),
+        HostPlatform::Linux => {
+            let name = name.to_ascii_lowercase();
+            if name.contains("dooglepro-installer") && name.contains("linux-x86_64") {
+                4
+            } else {
+                1
+            }
+        }
+    }
+}
+
+fn setup_rank_windows(name: &str) -> u8 {
     let name = name.to_ascii_lowercase();
     if name.contains("dooglepro-installer") && name.contains("windows-x64") && name.ends_with(".zip") {
         4
@@ -435,7 +536,7 @@ mod tests {
 
     #[test]
     fn selects_the_windows_x64_zip_and_requires_a_digest() {
-        let asset = select_engine_asset(&engine_fixture()).unwrap();
+        let asset = select_engine_asset_for(&engine_fixture(), HostPlatform::Windows).unwrap();
         assert_eq!(asset.version, "159.0.8154.58-1.1");
         assert!(asset.name.ends_with("_windows_x64.zip"));
         assert!(!asset.name.contains("installer"));
@@ -445,7 +546,45 @@ mod tests {
         );
         let mut value: Value = serde_json::from_str(&engine_fixture()).unwrap();
         value["assets"][1].as_object_mut().unwrap().remove("digest");
-        let err = select_engine_asset(&value.to_string()).unwrap_err();
+        let err = select_engine_asset_for(&value.to_string(), HostPlatform::Windows).unwrap_err();
+        assert!(err.contains("SHA-256"));
+    }
+
+    #[test]
+    fn selects_the_linux_x86_64_tar_and_requires_a_digest() {
+        let json = r#"{
+          "tag_name": "159.0.8154.112-1",
+          "assets": [
+            {
+              "name": "ungoogled-chromium-159.0.8154.112-1-x86_64.AppImage",
+              "browser_download_url": "https://example.invalid/appimage",
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "name": "ungoogled-chromium-159.0.8154.112-1-arm64_linux.tar.xz",
+              "browser_download_url": "https://example.invalid/arm.tar.xz",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "name": "ungoogled-chromium-159.0.8154.112-1-x86_64_linux.tar.xz",
+              "browser_download_url": "https://example.invalid/linux.tar.xz",
+              "digest": "sha256:d80a20197637712e6d93d28803e7dc24fff72e567571284d6c6c5a5f3bceff1c"
+            }
+          ]
+        }"#;
+        let asset = select_engine_asset_for(json, HostPlatform::Linux).unwrap();
+        assert_eq!(asset.version, "159.0.8154.112-1");
+        assert!(asset.name.ends_with("-x86_64_linux.tar.xz"));
+        assert_eq!(
+            asset.sha256,
+            "d80a20197637712e6d93d28803e7dc24fff72e567571284d6c6c5a5f3bceff1c"
+        );
+        assert!(engine_release_api_for(HostPlatform::Linux)
+            .contains("ungoogled-software/ungoogled-chromium-portablelinux"));
+        assert!(!engine_release_api_for(HostPlatform::Linux).contains("192.168."));
+        let mut value: Value = serde_json::from_str(json).unwrap();
+        value["assets"][2].as_object_mut().unwrap().remove("digest");
+        let err = select_engine_asset_for(&value.to_string(), HostPlatform::Linux).unwrap_err();
         assert!(err.contains("SHA-256"));
     }
 
@@ -492,7 +631,7 @@ mod tests {
             {"name": "SHA256SUMS.txt", "size": 90, "browser_download_url": "https://example.invalid/SHA256SUMS.txt"}
           ]
         }"#;
-        let release = parse_setup_release(json).unwrap();
+        let release = parse_setup_release_for(json, HostPlatform::Windows).unwrap();
         assert_eq!(release.version, "1.2.0");
         assert_eq!(release.asset_name, "DoogleProSetup-1.2.0-windows-x64.zip");
         let labelled = r#"{
@@ -504,7 +643,7 @@ mod tests {
             {"name": "SHA256SUMS.txt", "size": 90, "browser_download_url": "https://example.invalid/SHA256SUMS.txt"}
           ]
         }"#;
-        let preferred = parse_setup_release(labelled).unwrap();
+        let preferred = parse_setup_release_for(labelled, HostPlatform::Windows).unwrap();
         assert_eq!(preferred.asset_name, "DooglePro-Installer-1.0.2-windows-x64.zip");
         assert_eq!(preferred.download_url, "https://example.invalid/installer.zip");
         let legacy_only = r#"{
@@ -515,7 +654,7 @@ mod tests {
           ]
         }"#;
         assert_eq!(
-            parse_setup_release(legacy_only).unwrap().asset_name,
+            parse_setup_release_for(legacy_only, HostPlatform::Windows).unwrap().asset_name,
             "DoogleProSetup-1.0.1-windows-x64.zip"
         );
         assert_eq!(release.asset_size, 20);
@@ -536,11 +675,40 @@ mod tests {
           {"tag_name":"v1.0.3-rc1","prerelease":true,"assets":[{"name":"DooglePro-Installer-1.0.3-rc1-windows-x64.zip","size":3,"browser_download_url":"https://example.invalid/rc.zip"}]},
           {"tag_name":"v1.0.3","prerelease":false,"assets":[{"name":"DooglePro-Installer-1.0.3-windows-x64.zip","size":4,"browser_download_url":"https://example.invalid/final.zip"}]}
         ]"#;
-        assert_eq!(select_best_setup_release(feed, "1.0.2").unwrap().version, "1.0.3");
-        assert_eq!(select_best_setup_release(feed, "1.0.3-rc1").unwrap().version, "1.0.3");
+        assert_eq!(
+            select_best_setup_release_for(feed, "1.0.2", HostPlatform::Windows)
+                .unwrap()
+                .version,
+            "1.0.3"
+        );
+        assert_eq!(
+            select_best_setup_release_for(feed, "1.0.3-rc1", HostPlatform::Windows)
+                .unwrap()
+                .version,
+            "1.0.3"
+        );
         let rc_only = r#"[{"tag_name":"v1.0.3-rc1","prerelease":true,"assets":[{"name":"DooglePro-Installer-1.0.3-rc1-windows-x64.zip","size":3,"browser_download_url":"https://example.invalid/rc.zip"}]}]"#;
-        assert_eq!(select_best_setup_release(rc_only, "1.0.2").unwrap().version, "1.0.3-rc1");
+        assert_eq!(
+            select_best_setup_release_for(rc_only, "1.0.2", HostPlatform::Windows)
+                .unwrap()
+                .version,
+            "1.0.3-rc1"
+        );
         assert!(github_releases_api("DeanBP1225/Doogle-Pro").unwrap().contains("/releases?per_page=20"));
+        let mixed = r#"{
+          "tag_name": "v1.0.8",
+          "assets": [
+            {"name": "DooglePro-Installer-1.0.8-windows-x64.zip", "size": 30, "browser_download_url": "https://example.invalid/win.zip"},
+            {"name": "DooglePro-Portable-1.0.8-linux-x86_64.tar.gz", "size": 20, "browser_download_url": "https://example.invalid/linux-portable.tar.gz"},
+            {"name": "DooglePro-Installer-1.0.8-linux-x86_64.tar.gz", "size": 40, "browser_download_url": "https://example.invalid/linux-installer.tar.gz"},
+            {"name": "SHA256SUMS.txt", "size": 90, "browser_download_url": "https://example.invalid/SHA256SUMS.txt"}
+          ]
+        }"#;
+        let linux = parse_setup_release_for(mixed, HostPlatform::Linux).unwrap();
+        assert_eq!(linux.asset_name, "DooglePro-Installer-1.0.8-linux-x86_64.tar.gz");
+        assert_eq!(linux.download_url, "https://example.invalid/linux-installer.tar.gz");
+        let windows = parse_setup_release_for(mixed, HostPlatform::Windows).unwrap();
+        assert_eq!(windows.asset_name, "DooglePro-Installer-1.0.8-windows-x64.zip");
     }
 
     #[test]

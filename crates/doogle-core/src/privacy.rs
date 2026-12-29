@@ -117,6 +117,12 @@ pub fn chromium_args(input: &LaunchInput<'_>) -> Vec<String> {
     if !input.extensions.is_empty() {
         args.push(format!("--load-extension={}", input.extensions.join(",")));
     }
+    #[cfg(target_os = "linux")]
+    {
+        args.push("--class=DooglePro".to_string());
+        args.push("--password-store=gnome-libsecret".to_string());
+        args.push("--ozone-platform-hint=auto".to_string());
+    }
     if input.incognito {
         args.push("--incognito".to_string());
     }
@@ -188,7 +194,7 @@ pub fn preference_overlay(input: &LaunchInput<'_>) -> Value {
             "name": input.profile_directory
         },
         "password_manager": {
-            "biometric_authentication_before_filling": builtin_passwords
+            "biometric_authentication_before_filling": builtin_passwords && cfg!(windows)
         },
         "performance_tuning": {
             "high_efficiency_mode": {
@@ -423,7 +429,7 @@ mod tests {
         assert_eq!(prefs["profile"]["password_manager_enabled"], true);
         assert_eq!(
             prefs["password_manager"]["biometric_authentication_before_filling"],
-            true
+            cfg!(windows)
         );
         let mut clash = input(&dir);
         clash.password_default = "bitwarden";

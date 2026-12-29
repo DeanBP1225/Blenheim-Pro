@@ -87,7 +87,65 @@ pub fn detect_installed(local_app_data: &Path, roaming_app_data: &Path) -> Vec<D
             });
         }
     }
+    #[cfg(not(windows))]
+    detect_linux(roaming_app_data, &mut found);
     found
+}
+
+#[cfg(not(windows))]
+fn detect_linux(config_dir: &Path, found: &mut Vec<DetectedBrowser>) {
+    let specs: &[(&str, &str, &str, BrowserFamily, &[&str])] = &[
+        ("brave", "Brave", "brave", BrowserFamily::Chromium, &["BraveSoftware", "Brave-Browser"]),
+        ("chrome", "Google Chrome", "chrome", BrowserFamily::Chromium, &["google-chrome"]),
+        ("chromium", "Chromium", "chromium", BrowserFamily::Chromium, &["chromium"]),
+        ("edge", "Microsoft Edge", "microsoft-edge", BrowserFamily::Chromium, &["microsoft-edge"]),
+        ("vivaldi", "Vivaldi", "vivaldi", BrowserFamily::Chromium, &["vivaldi"]),
+        ("opera", "Opera", "opera", BrowserFamily::Chromium, &["opera"]),
+    ];
+    for (id, name, process, family, relative) in specs {
+        if found.iter().any(|browser| browser.id == *id) {
+            continue;
+        }
+        let mut root = config_dir.to_path_buf();
+        for part in *relative {
+            root.push(part);
+        }
+        let present = root.join("Local State").is_file()
+            || root.join("Default").is_dir()
+            || root.join("Bookmarks").is_file();
+        if present {
+            found.push(DetectedBrowser {
+                id: (*id).to_string(),
+                name: (*name).to_string(),
+                process: (*process).to_string(),
+                family: *family,
+                root,
+            });
+        }
+    }
+    if let Some(home) = config_dir.parent() {
+        for (id, name, process, relative) in [
+            ("firefox", "Firefox", "firefox", &[".mozilla", "firefox"][..]),
+            ("librewolf", "LibreWolf", "librewolf", &[".librewolf"][..]),
+        ] {
+            if found.iter().any(|browser| browser.id == id) {
+                continue;
+            }
+            let mut root = home.to_path_buf();
+            for part in relative {
+                root.push(part);
+            }
+            if root.join("profiles.ini").is_file() || firefox_profile_dir(&root).is_some() {
+                found.push(DetectedBrowser {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    process: process.to_string(),
+                    family: BrowserFamily::Gecko,
+                    root,
+                });
+            }
+        }
+    }
 }
 
 fn looks_present(spec: &Spec, root: &Path) -> bool {
@@ -588,6 +646,46 @@ mod tests {
         assert_eq!(plan, vec!["brave.exe".to_string(), "dooglepro.exe".to_string()]);
         let quiet = processes_to_close(&["chrome".into()], &["chrome.exe".into()]);
         assert_eq!(quiet, vec!["chrome.exe".to_string()]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_browser_profiles_are_detected_under_xdg_dirs() {
+        let linux_root = crate::util::test_dir("migrate-linux");
+        let linux_home = linux_root.join("home").join("dave");
+        let linux_config = linux_home.join(".config");
+        write(
+            &linux_config
+                .join("BraveSoftware")
+                .join("Brave-Browser")
+                .join("Local State"),
+            "{}",
+        );
+        write(
+            &linux_config.join("chromium").join("Default").join("Bookmarks"),
+            r#"{"roots":{}}"#,
+        );
+        write(
+            &linux_home.join(".mozilla").join("firefox").join("profiles.ini"),
+            "[Profile0]\nName=dave\nIsRelative=1\nPath=Profiles/dave\nDefault=1\n",
+        );
+        write(
+            &linux_home
+                .join(".mozilla")
+                .join("firefox")
+                .join("Profiles")
+                .join("dave")
+                .join("places.sqlite"),
+            "not yet",
+        );
+        let linux_found = detect_installed(&linux_root.join("unused-local"), &linux_config);
+        let linux_ids: Vec<_> = linux_found.iter().map(|browser| browser.id.as_str()).collect();
+        assert!(linux_ids.contains(&"brave"));
+        assert!(linux_ids.contains(&"chromium"));
+        assert!(linux_ids.contains(&"firefox"));
+        assert!(!linux_found
+            .iter()
+            .any(|browser| browser.root.to_string_lossy().contains("192.168.")));
     }
 
     #[test]

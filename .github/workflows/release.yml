@@ -15,36 +15,52 @@ permissions:
   contents: write
 
 jobs:
+  version:
+    name: Choose version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose the release version
+        id: version
+        run: |
+          tag="${{ inputs.tag }}"
+          tag=$(printf '%s' "$tag" | tr -d '[:space:]')
+          if [ -z "$tag" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+            tag="${{ github.ref_name }}"
+          fi
+          if [ -z "$tag" ]; then
+            version=$(sed -n 's/^version = "\([0-9][0-9.]*\)"/\1/p' Cargo.toml | head -n 1)
+            if [ -z "$version" ]; then
+              echo "Cargo.toml has no version" >&2
+              exit 1
+            fi
+            tag="v$version"
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "Release tag must look like v1.0.1 or v1.0.8-rc1 (got $tag)" >&2
+            exit 1
+          fi
+          version=${tag#v}
+          prerelease=false
+          case "$version" in
+            *-*) prerelease=true ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Publishing $tag"
+
   windows:
     name: Windows packages
+    needs: version
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Choose the release version
-        id: version
-        shell: pwsh
-        run: |
-          $tag = "${{ inputs.tag }}".Trim()
-          if (-not $tag -and "${{ github.ref_type }}" -eq "tag") {
-            $tag = "${{ github.ref_name }}"
-          }
-          if (-not $tag) {
-            $match = Select-String -Path Cargo.toml -Pattern 'version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1
-            if (-not $match) { throw "Cargo.toml has no version" }
-            $tag = "v" + $match.Matches[0].Groups[1].Value
-          }
-          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$') {
-            throw "Release tag must look like v1.0.1 or v1.0.7-rc1 (got $tag)"
-          }
-          $version = $tag.Substring(1)
-          $prerelease = if ($version -match '-') { "true" } else { "false" }
-          "tag=$tag" >> $env:GITHUB_OUTPUT
-          "version=$version" >> $env:GITHUB_OUTPUT
-          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
-          Write-Output "Publishing $tag"
       - name: Test
         run: cargo test --workspace
       - name: Build Doogle Pro and the setup wizard
@@ -60,10 +76,10 @@ jobs:
           if ((Get-Item $setup).Length -le (Get-Item $payload).Length) {
             throw "DoogleProSetup.exe does not contain the DooglePro.exe payload"
           }
-      - name: Package the Windows zips and checksums
+      - name: Package the Windows zips
         shell: pwsh
         run: |
-          $version = "${{ steps.version.outputs.version }}"
+          $version = "${{ needs.version.outputs.version }}"
           New-Item -ItemType Directory -Path dist | Out-Null
           $portableStage = Join-Path dist "DooglePro"
           New-Item -ItemType Directory -Path $portableStage, (Join-Path $portableStage "assets"), (Join-Path $portableStage "scripts") | Out-Null
@@ -77,37 +93,77 @@ jobs:
           $setup = Join-Path dist "DooglePro-Installer-$version-windows-x64.zip"
           Compress-Archive -Path $portableStage -DestinationPath $portable
           Compress-Archive -Path target\release\DoogleProSetup.exe -DestinationPath $setup
-          $lines = @()
-          foreach ($file in @($portable, $setup)) {
-            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
-            $lines += "$hash  $(Split-Path $file -Leaf)"
-          }
-          $sums = Join-Path dist "SHA256SUMS.txt"
-          Set-Content -Path $sums -Value ($lines -join "`n") -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            dist/DooglePro-Installer-*-windows-x64.zip
+            dist/DooglePro-Portable-*-windows-x64.zip
+
+  linux:
+    name: Linux packages
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test, build, and package
+        run: sh scripts/package-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: |
+            dist/DooglePro-Installer-*-linux-x86_64.tar.gz
+            dist/DooglePro-Portable-*-linux-x86_64.tar.gz
+
+  publish:
+    name: Publish GitHub release
+    needs: [version, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum DooglePro-Installer-*-windows-x64.zip \
+            DooglePro-Portable-*-windows-x64.zip \
+            DooglePro-Installer-*-linux-x86_64.tar.gz \
+            DooglePro-Portable-*-linux-x86_64.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: Doogle Pro ${{ steps.version.outputs.version }}
-          prerelease: ${{ steps.version.outputs.prerelease }}
-          make_latest: ${{ steps.version.outputs.prerelease == 'true' && 'false' || 'true' }}
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: Doogle Pro ${{ needs.version.outputs.version }}
+          prerelease: ${{ needs.version.outputs.prerelease }}
+          make_latest: ${{ needs.version.outputs.prerelease == 'true' && 'false' || 'true' }}
           generate_release_notes: true
           body: |
             ## Which download should I pick?
 
             | Download | File | What to do |
             | --- | --- | --- |
-            | **Installer (Recommended)** | `DooglePro-Installer-${{ steps.version.outputs.version }}-windows-x64.zip` | Unzip and run `DoogleProSetup.exe`. Works for a fresh install and for Quick Upgrade. |
-            | **Portable** | `DooglePro-Portable-${{ steps.version.outputs.version }}-windows-x64.zip` | Unzip anywhere and run `DooglePro.exe` inside the `DooglePro` folder. No installation. |
-            | **Checksums** | `SHA256SUMS.txt` | Verify the zips before you open them. |
+            | **Windows installer (Recommended)** | `DooglePro-Installer-${{ needs.version.outputs.version }}-windows-x64.zip` | Unzip and run `DoogleProSetup.exe`. Works for a fresh install and for Quick Upgrade. |
+            | **Windows portable** | `DooglePro-Portable-${{ needs.version.outputs.version }}-windows-x64.zip` | Unzip anywhere and run `DooglePro.exe` inside the `DooglePro` folder. No installation. |
+            | **Linux installer (Recommended)** | `DooglePro-Installer-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz` | Extract and run `./install.sh`. Installs for this user under `~/.local` with no root password. Works for a fresh install and for Quick Upgrade with saved settings. |
+            | **Linux portable** | `DooglePro-Portable-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz` | Extract anywhere and run `./DooglePro` inside the `DooglePro` folder. No installation. |
+            | **Checksums** | `SHA256SUMS.txt` | Verify the archives before you open them. |
 
-            Doogle Pro is a free, open-source, unsigned Windows program, so Windows Defender SmartScreen may say "Windows protected your PC" the first time you open it. Choose **More info → Run anyway**, and you can verify the zips with `SHA256SUMS.txt`.
+            Doogle Pro is a free, open-source, unsigned Windows program, so Windows Defender SmartScreen may say "Windows protected your PC" the first time you open it. Choose **More info → Run anyway**, and you can verify the archives with `SHA256SUMS.txt`.
 
-            ## What's new in 1.0.7
+            ## What's new in 1.0.8
 
-            - Bundled Clear Feed is updated to 1.6.2. It still stays off until you turn it on in setup or Control Center.
-            - When you opt in, Clear Feed hides sponsored posts, "Suggested for you" posts, the sponsored box, and non-local Marketplace listings. It collects no data and makes no network requests.
+            - Linux x86_64 builds are available as a per-user installer tarball and a portable tarball.
+            - The Linux launcher downloads the official Ungoogled Chromium portable Linux build, checks its published SHA-256, and rolls back if a new engine does not start.
+            - Opening a second window reuses the same profile and extension flags, so unpacked extensions stay loaded.
           files: |
             dist/DooglePro-Installer-*-windows-x64.zip
             dist/DooglePro-Portable-*-windows-x64.zip
+            dist/DooglePro-Installer-*-linux-x86_64.tar.gz
+            dist/DooglePro-Portable-*-linux-x86_64.tar.gz
             dist/SHA256SUMS.txt

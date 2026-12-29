@@ -24,11 +24,250 @@ fn real_main() -> i32 {
     {
         windows_main()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        eprintln!("DoogleProSetup.exe is a Windows installer. Build it with the Windows target.");
+        linux_main()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        eprintln!("Doogle Pro Setup runs on Windows and Linux.");
         1
     }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_main() -> i32 {
+    let args: Vec<String> = std::env::args().collect();
+    let command = doogle_core::install::parse_setup_command(&args);
+    match linux_setup(&command) {
+        Ok(message) => {
+            if !command.silent {
+                println!("{message}");
+            }
+            0
+        }
+        Err(err) => {
+            eprintln!("Doogle Pro Setup: {err}");
+            1
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_setup(command: &doogle_core::install::SetupCommand) -> Result<String, String> {
+    let dirs = doogle_core::linux::LinuxDirs::from_env();
+    if command.uninstall {
+        return linux_uninstall(&dirs);
+    }
+    let import = std::env::args().any(|arg| arg == "--import");
+    linux_install(&dirs, command.upgrade || command.silent, import)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_install(
+    dirs: &doogle_core::linux::LinuxDirs,
+    upgrading: bool,
+    import: bool,
+) -> Result<String, String> {
+    let install_root = dirs.install_root();
+    let data = dirs.data_root();
+    std::fs::create_dir_all(&install_root).map_err(|err| err.to_string())?;
+    std::fs::create_dir_all(&data).map_err(|err| err.to_string())?;
+    let backup = if install_root.join(doogle_core::linux::BINARY_NAME).is_file() {
+        Some(doogle_core::linux::backup_install(&install_root)?)
+    } else {
+        None
+    };
+    let current = std::env::current_exe().map_err(|err| err.to_string())?;
+    let payload_dir = current
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let source_bin = payload_dir.join(doogle_core::linux::BINARY_NAME);
+    if !source_bin.is_file() {
+        return Err(format!(
+            "DooglePro was not found next to the installer ({})",
+            source_bin.display()
+        ));
+    }
+    copy_linux_payload(&payload_dir, &install_root)?;
+    make_executable(&install_root.join(doogle_core::linux::BINARY_NAME))?;
+    make_executable(&install_root.join(doogle_core::linux::SETUP_NAME))?;
+    if let Err(err) = probe_installed(&install_root.join(doogle_core::linux::BINARY_NAME)) {
+        if let Some(backup) = backup.as_ref() {
+            let _ = doogle_core::linux::restore_install(&install_root, backup);
+        }
+        return Err(format!("the new Doogle Pro build did not start and was rolled back: {err}"));
+    }
+    doogle_core::linux::install_icons(
+        dirs,
+        &doogle_core::linux::bundled_png_icons(),
+        doogle_core::linux::bundled_svg(),
+    )?;
+    let saved = doogle_core::install::InstallerFile::load(&dirs.installer_ini());
+    let desktop_shortcut = saved.as_ref().map(|file| file.desktop_shortcut).unwrap_or(true);
+    let start_menu = saved
+        .as_ref()
+        .map(|file| file.start_menu_shortcut)
+        .unwrap_or(true);
+    if start_menu || upgrading {
+        doogle_core::linux::write_desktop_file(
+            &dirs.desktop_file(),
+            &dirs.binary(),
+            doogle_core::linux::ICON_NAME,
+            &install_root,
+        )?;
+    }
+    if desktop_shortcut {
+        let _ = doogle_core::linux::write_desktop_file(
+            &dirs.desktop_shortcut(),
+            &dirs.binary(),
+            doogle_core::linux::ICON_NAME,
+            &install_root,
+        );
+    }
+    if let Some(parent) = dirs.bin_link().parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::remove_file(dirs.bin_link());
+    #[cfg(unix)]
+    {
+        let _ = std::os::unix::fs::symlink(dirs.binary(), dirs.bin_link());
+    }
+    let mut settings =
+        doogle_core::settings::Settings::load(&data.join("settings.json")).unwrap_or_default();
+    let request = if let Some(file) = saved {
+        file.into_request(true)
+    } else if data.join("settings.json").is_file() {
+        doogle_core::install::InstallerFile::from_settings(&settings, &install_root).into_request(true)
+    } else {
+        doogle_core::install::InstallRequest {
+            root: install_root.clone(),
+            desktop_shortcut: true,
+            start_menu_shortcut: true,
+            register_programs: true,
+            browsers: if import {
+                doogle_core::migrate::detect_installed(&dirs.data_home, &dirs.config_home)
+                    .into_iter()
+                    .map(|browser| browser.id)
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            close_browsers: false,
+            reset_wizard: false,
+            search_engine: "duckduckgo".into(),
+            searxng_url: String::new(),
+            searxng_fallback: "duckduckgo".into(),
+            vaultwarden_url: String::new(),
+            github_repo: doogle_core::settings::DEFAULT_GITHUB_REPO.into(),
+            password_builtin: true,
+            password_bitwarden: false,
+            password_proton: false,
+            password_default: "builtin".into(),
+            clear_feed: false,
+        }
+    };
+    if import && !upgrading && !request.browsers.is_empty() {
+        let report = doogle_core::migrate::migrate_browsers(
+            &request.browsers,
+            &dirs.data_home,
+            &dirs.config_home,
+            &data.join("extensions"),
+            &data.join("profile").join("Default"),
+        );
+        for line in report.lines {
+            println!("{line}");
+        }
+    }
+    let previous = doogle_core::linux::remembered_linux_version(&data, &install_root);
+    doogle_core::install::apply_quick_settings(&mut settings, &request);
+    settings.save(&data.join("settings.json"))?;
+    let record = doogle_core::install::InstallerFile::from_request(&request, doogle_core::VERSION);
+    record.save(&dirs.installer_ini())?;
+    let banner = previous
+        .as_deref()
+        .filter(|version| *version != doogle_core::VERSION)
+        .map(|version| doogle_core::install::upgrade_banner(version, doogle_core::VERSION))
+        .unwrap_or_else(|| format!("Installed Doogle Pro {}", doogle_core::VERSION));
+    Ok(format!(
+        "{banner}\nInstalled to {}\nDesktop entry uses StartupWMClass=DooglePro so the Cavalier icon stays on the GNOME dash.\nSaved choices are in {}",
+        install_root.display(),
+        dirs.installer_ini().display()
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn copy_linux_payload(source: &std::path::Path, dest: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dest.join("assets").join("icons")).map_err(|err| err.to_string())?;
+    for name in [
+        doogle_core::linux::BINARY_NAME,
+        doogle_core::linux::SETUP_NAME,
+        "README.md",
+        "LICENSE",
+    ] {
+        let from = source.join(name);
+        let to = dest.join(name);
+        if from.is_file() && from != to {
+            std::fs::copy(&from, &to).map_err(|err| err.to_string())?;
+        }
+    }
+    let svg = source.join("assets").join("doogle.svg");
+    if svg.is_file() {
+        std::fs::copy(&svg, dest.join("assets").join("doogle.svg")).map_err(|err| err.to_string())?;
+    }
+    let icons = source.join("assets").join("icons");
+    if icons.is_dir() {
+        for entry in std::fs::read_dir(&icons).map_err(|err| err.to_string())? {
+            let entry = entry.map_err(|err| err.to_string())?;
+            if entry.path().is_file() {
+                std::fs::copy(
+                    entry.path(),
+                    dest.join("assets").join("icons").join(entry.file_name()),
+                )
+                .map_err(|err| err.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn make_executable(path: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    if path.is_file() {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn probe_installed(path: &std::path::Path) -> Result<(), String> {
+    let output = std::process::Command::new(path)
+        .arg("--version")
+        .output()
+        .map_err(|err| err.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_uninstall(dirs: &doogle_core::linux::LinuxDirs) -> Result<String, String> {
+    let _ = std::fs::remove_file(dirs.desktop_file());
+    let _ = std::fs::remove_file(dirs.desktop_shortcut());
+    let _ = std::fs::remove_file(dirs.bin_link());
+    for size in [16, 32, 48, 64, 128, 256, 512] {
+        let _ = std::fs::remove_file(dirs.icon_path(size));
+    }
+    let _ = std::fs::remove_file(dirs.scalable_icon());
+    if dirs.install_root().is_dir() {
+        std::fs::remove_dir_all(dirs.install_root()).map_err(|err| err.to_string())?;
+    }
+    Ok("Doogle Pro was removed. Bookmarks and settings in ~/.config/DooglePro were kept.".into())
 }
 
 #[cfg(windows)]

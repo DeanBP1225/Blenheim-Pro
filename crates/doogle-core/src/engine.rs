@@ -1,5 +1,5 @@
-//! Ungoogled Chromium install layout: stage a verified zip, swap it in on the
-//! next launch, and roll back if the new `chrome.exe` does not start.
+//! Ungoogled Chromium install layout: stage a verified archive, swap it in on
+//! the next launch, and roll back if the new browser binary does not start.
 
 use std::fs::{self, File};
 use std::io;
@@ -183,8 +183,14 @@ fn mark_executable(path: &Path) {
             .file_name()
             .map(|name| name.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default();
-        if name == "chrome.exe" || name == "chrome" {
-            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+        if name == "chrome.exe"
+            || name == "chrome"
+            || name == "chrome-sandbox"
+            || name == "chrome_crashpad_handler"
+            || name.ends_with(".so")
+        {
+            let mode = if name == "chrome-sandbox" { 0o4755 } else { 0o755 };
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
         }
     }
     #[cfg(not(unix))]
@@ -193,14 +199,110 @@ fn mark_executable(path: &Path) {
     }
 }
 
+pub fn extract_archive(archive_path: &Path, dest: &Path) -> Result<(), String> {
+    let name = archive_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if name.ends_with(".zip") {
+        extract_zip(archive_path, dest)
+    } else if name.ends_with(".tar.xz") || name.ends_with(".txz") {
+        extract_tar(archive_path, dest, "-xJf")
+    } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+        extract_tar(archive_path, dest, "-xzf")
+    } else {
+        Err(format!("unsupported engine archive {}", archive_path.display()))
+    }
+}
+
+fn extract_tar(archive_path: &Path, dest: &Path, flag: &str) -> Result<(), String> {
+    let listing = std::process::Command::new("tar")
+        .args(["-tf", &archive_path.display().to_string()])
+        .output()
+        .map_err(|err| format!("tar is required to unpack the Linux engine ({err})"))?;
+    if !listing.status.success() {
+        return Err(format!(
+            "could not list archive: {}",
+            String::from_utf8_lossy(&listing.stderr).trim()
+        ));
+    }
+    let mut entries = 0usize;
+    for line in String::from_utf8_lossy(&listing.stdout).lines() {
+        entries += 1;
+        if entries > MAX_ENTRIES {
+            return Err("archive has too many files".into());
+        }
+        if !tar_name_is_safe(line) {
+            return Err(format!("archive entry {line} is not a safe relative path"));
+        }
+    }
+    fs::create_dir_all(dest).map_err(|err| err.to_string())?;
+    let status = std::process::Command::new("tar")
+        .args([
+            "--no-same-owner",
+            flag,
+            &archive_path.display().to_string(),
+            "-C",
+            &dest.display().to_string(),
+        ])
+        .status()
+        .map_err(|err| format!("could not run tar: {err}"))?;
+    if !status.success() {
+        return Err("tar extract failed".into());
+    }
+    mark_tree_executables(dest);
+    Ok(())
+}
+
+fn tar_name_is_safe(name: &str) -> bool {
+    let name = name.trim().trim_end_matches('/');
+    if name.is_empty() {
+        return true;
+    }
+    if name.starts_with('/') || name.starts_with('\\') {
+        return false;
+    }
+    !name.split(['/', '\\']).any(|part| part == "..")
+}
+
+fn mark_tree_executables(root: &Path) {
+    fn walk(dir: &Path, depth: u32) {
+        if depth > 6 {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, depth + 1);
+            } else {
+                mark_executable(&path);
+            }
+        }
+    }
+    walk(root, 0);
+}
+
 pub fn stage_zip(
     engine_root: &Path,
     version: &str,
     sha256: &str,
     zip_path: &Path,
 ) -> Result<(), String> {
+    stage_archive(engine_root, version, sha256, zip_path)
+}
+
+pub fn stage_archive(
+    engine_root: &Path,
+    version: &str,
+    sha256: &str,
+    archive_path: &Path,
+) -> Result<(), String> {
     let version = safe_version_dir(version)?;
-    verify_file(zip_path, sha256)?;
+    verify_file(archive_path, sha256)?;
     fs::create_dir_all(engine_root.join("staging")).map_err(|err| err.to_string())?;
     let partial = engine_root
         .join("staging")
@@ -208,7 +310,7 @@ pub fn stage_zip(
     if partial.exists() {
         fs::remove_dir_all(&partial).map_err(|err| err.to_string())?;
     }
-    if let Err(err) = extract_zip(zip_path, &partial) {
+    if let Err(err) = extract_archive(archive_path, &partial) {
         let _ = fs::remove_dir_all(&partial);
         return Err(err);
     }
@@ -216,7 +318,7 @@ pub fn stage_zip(
         let _ = crate::peicon::patch_exe_icon(&chrome, &crate::icon::build_ico());
     } else {
         let _ = fs::remove_dir_all(&partial);
-        return Err("archive does not contain chrome.exe".into());
+        return Err("archive does not contain the Chromium browser binary".into());
     }
     let final_dir = engine_root.join("staging").join(&version);
     if final_dir.exists() {
@@ -264,7 +366,7 @@ pub fn apply_pending(
     let staging = engine_root.join("staging").join(&pending.staged_dirname);
     if find_chrome(&staging).is_none() {
         return Ok(ApplyOutcome::Failed {
-            detail: "staged engine is missing chrome.exe".into(),
+            detail: "staged engine is missing the Chromium browser binary".into(),
         });
     }
     let mut applying = state.clone();
@@ -318,7 +420,7 @@ pub fn apply_pending(
     save_state(engine_root, &swapped)?;
 
     let chrome =
-        find_chrome(&current_dir).ok_or_else(|| "chrome.exe disappeared after swap".to_string())?;
+        find_chrome(&current_dir).ok_or_else(|| "the Chromium browser binary disappeared after swap".to_string())?;
     let _ = crate::peicon::repair_shrunk_resources(&chrome);
     match probe(&chrome) {
         Ok(()) => {
@@ -427,7 +529,7 @@ pub fn recover_engine(
         Some(Err(err)) => Ok(Some(rollback(engine_root, &err)?)),
         None => Ok(Some(rollback(
             engine_root,
-            "chrome.exe missing after an interrupted update",
+            "the Chromium browser binary is missing after an interrupted update",
         )?)),
     }
 }
@@ -608,5 +710,63 @@ mod tests {
         let err = extract_zip(&zip_path, &dest).unwrap_err();
         assert!(err.contains("safe relative path"));
         assert!(!dir.join("outside.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linux_tar_xz_stages_chrome_and_rejects_a_bad_hash() {
+        let dir = crate::util::test_dir("engine-linux");
+        let payload = dir.join("payload");
+        fs::create_dir_all(payload.join("ungoogled-chromium")).unwrap();
+        fs::write(payload.join("ungoogled-chromium").join("chrome"), b"linux-engine").unwrap();
+        let tar_path = dir.join("engine.tar.xz");
+        let status = std::process::Command::new("tar")
+            .args([
+                "-cJf",
+                tar_path.to_str().unwrap(),
+                "-C",
+                payload.to_str().unwrap(),
+                "ungoogled-chromium",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let sha = crate::checksum::sha256_file(&tar_path).unwrap();
+        stage_archive(&dir, "159.0.0-1", &sha, &tar_path).unwrap();
+        assert!(load_state(&dir).unwrap().pending.is_some());
+        let applied = apply_pending(&dir, false, &|path| {
+            assert!(path.ends_with("chrome"));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            applied,
+            ApplyOutcome::Applied {
+                version: "159.0.0-1".into()
+            }
+        );
+        assert_eq!(
+            fs::read(
+                dir.join("current")
+                    .join("ungoogled-chromium")
+                    .join("chrome")
+            )
+            .unwrap(),
+            b"linux-engine"
+        );
+
+        let bad = dir.join("bad.tar.xz");
+        fs::copy(&tar_path, &bad).unwrap();
+        let err = stage_archive(&dir, "159.0.1-1", &crate::checksum::sha256_hex(b"nope"), &bad)
+            .unwrap_err();
+        assert!(err.contains("SHA-256"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tar_slip_is_rejected() {
+        assert!(!tar_name_is_safe("../outside"));
+        assert!(!tar_name_is_safe("/etc/passwd"));
+        assert!(tar_name_is_safe("ungoogled-chromium/chrome"));
     }
 }

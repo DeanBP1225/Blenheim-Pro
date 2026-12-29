@@ -207,7 +207,7 @@
       </section>
       <section style="margin-top:14px">
         <h2>Password manager</h2>
-        <label class="check"><input id="pm-builtin" type="checkbox"> Doogle Pro built-in with Windows Hello or PIN</label>
+        <label class="check"><input id="pm-builtin" type="checkbox"> Doogle Pro built-in with __PASSWORD_LOCK__</label>
         <label class="check"><input id="pm-bitwarden" type="checkbox"> Bitwarden / Vaultwarden</label>
         <label class="check"><input id="pm-proton" type="checkbox"> Proton Pass</label>
         <label for="pm-default">Default</label>
@@ -218,7 +218,7 @@
         </select>
         <label for="vault">Self-hosted Vaultwarden URL</label>
         <input id="vault" type="text" placeholder="https://vault.example" spellcheck="false">
-        <p class="sub">Windows keeps another browser's built-in passwords inside that browser. Bitwarden and Vaultwarden sync once their extension settings are copied. A CSV from the other browser can be saved here, then imported from Doogle Pro's password manager.</p>
+        <p class="sub">__PASSWORD_NOTE__</p>
         <input id="csv" type="file" accept=".csv,text/csv">
         <div class="row">
           <button class="primary" id="pm-save" type="button">Save password manager</button>
@@ -272,7 +272,7 @@
       <p id="message" role="status"></p>
     </section>
   </main>
-  <footer>No Google services and no Microsoft WebView2 are built into Doogle Pro. The engine is Ungoogled Chromium for Windows x64.</footer>
+  <footer>No Google services and no Microsoft WebView2 are built into Doogle Pro. The engine is __ENGINE_LABEL__.</footer>
   <script id="boot" type="application/json">{"token":"__DOOGLE_TOKEN__"}</script>
   <script>
     const token = JSON.parse(document.getElementById("boot").textContent).token;

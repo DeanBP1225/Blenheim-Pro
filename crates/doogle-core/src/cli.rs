@@ -42,7 +42,7 @@ pub fn help_text() -> String {
      DuckDuckGo is the default search engine until you choose Brave Search, Startpage, Mojeek, or your own self-hosted SearXNG address.\n\
      Double-clicking opens the browser with no console window. Starting Doogle Pro again opens another window.\n\
      The background launcher exits when the browser exits. Notes are in launcher.log in the data directory.\n\
-     Data lives in %APPDATA%\\DooglePro, or beside the exe when a portable file is present.\n\
+     Data lives in %APPDATA%\\DooglePro on Windows or ~/.config/DooglePro on Linux, or beside the program when a portable file is present.\n\
      DOOGLE_PRO_HOME and --data-dir override that location.\n",
         crate::VERSION
     )

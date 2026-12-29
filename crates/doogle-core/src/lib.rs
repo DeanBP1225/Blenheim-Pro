@@ -1,9 +1,8 @@
 //! Doogle Pro core.
 //!
-//! `DooglePro.exe` is a Rust launcher. Pages are rendered by an official
-//! Windows x64 Ungoogled Chromium build that this crate downloads, checks,
-//! stages, and rolls back. The launcher does not use Google services or
-//! Microsoft WebView2.
+//! The Rust launcher starts an official Ungoogled Chromium build for Windows
+//! x64 or Linux x86_64. This crate downloads, checks, stages, and rolls back
+//! that engine. The launcher does not use Google services or Microsoft WebView2.
 
 #![deny(unsafe_code)]
 
@@ -22,6 +21,7 @@ pub mod fetch;
 pub mod guide;
 pub mod icon;
 pub mod install;
+pub mod linux;
 pub mod migrate;
 pub mod paths;
 pub mod peicon;

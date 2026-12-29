@@ -1,4 +1,4 @@
-# Build the portable Doogle Pro 1.0 Windows x64 zip.
+# Build the portable Doogle Pro Windows x64 zip.
 # The zip is the launcher only. Ungoogled Chromium is downloaded on first launch.
 
 $ErrorActionPreference = "Stop"
@@ -24,7 +24,8 @@ Copy-Item (Join-Path $root "assets\icons") (Join-Path $stage "assets\icons") -Re
 Copy-Item (Join-Path $root "scripts\install-policies.ps1") (Join-Path $stage "scripts\install-policies.ps1")
 New-Item -ItemType File -Path (Join-Path $stage "portable") | Out-Null
 
-$zip = Join-Path $root "dist\DooglePro-Portable-1.0.7-windows-x64.zip"
+$version = ((Select-String -Path (Join-Path $root "Cargo.toml") -Pattern 'version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value)
+$zip = Join-Path $root "dist\DooglePro-Portable-$version-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $stage -DestinationPath $zip
 Get-FileHash $zip -Algorithm SHA256 | Format-List
