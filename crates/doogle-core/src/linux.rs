@@ -170,8 +170,28 @@ pub fn notify_progress(summary: &str, body: &str) {
     notify_with_timeout(summary, body, 120_000);
 }
 
-pub fn notify_ready() {
-    notify_with_timeout("Doogle Pro", "The browser is open.", 4000);
+pub fn close_progress() {
+    let id = LAST_NOTIFICATION_ID.swap(0, std::sync::atomic::Ordering::Relaxed);
+    if id == 0 {
+        return;
+    }
+    let id_text = id.to_string();
+    let _ = std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.Notifications",
+            "--object-path",
+            "/org/freedesktop/Notifications",
+            "--method",
+            "org.freedesktop.Notifications.CloseNotification",
+            &id_text,
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 fn notify_with_timeout(summary: &str, body: &str, timeout_ms: i32) {
@@ -439,6 +459,13 @@ mod tests {
     #[test]
     fn gdbus_notification_ids_are_parsed() {
         assert_eq!(parse_gdbus_notification_id("(uint32 42,)"), Some(42));
+    }
+
+    #[test]
+    fn closing_a_progress_notification_uses_the_stored_id() {
+        LAST_NOTIFICATION_ID.store(17, std::sync::atomic::Ordering::Relaxed);
+        close_progress();
+        assert_eq!(LAST_NOTIFICATION_ID.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 
     #[test]

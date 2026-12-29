@@ -167,6 +167,7 @@ fn launch(
         let _ = server.join();
         let _ = fs::remove_file(layout.runtime_path());
         log_err(&log_path, &err);
+        close_progress();
         notify_user("Doogle Pro could not start", &err);
         return Err(err);
     }
@@ -227,6 +228,7 @@ fn launch(
             let _ = server.join();
             let _ = fs::remove_file(layout.runtime_path());
             log_err(&log_path, &err);
+            close_progress();
             notify_user("Doogle Pro could not start", &err);
             return Err(err);
         }
@@ -242,6 +244,7 @@ fn launch(
             let _ = server.join();
             let _ = fs::remove_file(layout.runtime_path());
             log_err(&log_path, &err);
+            close_progress();
             notify_user("Doogle Pro could not start", &err);
             return Err(err);
         }
@@ -253,7 +256,7 @@ fn launch(
         &format!("chrome argv: {}", plan.args.join(" ")),
     );
     append_log(&log_path, "browser process started");
-    notify_ready();
+    close_progress();
     #[cfg(windows)]
     {
         let stop = shutdown.clone();
@@ -394,9 +397,9 @@ fn notify_progress(summary: &str, body: &str) {
     }
 }
 
-fn notify_ready() {
+fn close_progress() {
     #[cfg(target_os = "linux")]
-    crate::linux::notify_ready();
+    crate::linux::close_progress();
 }
 
 #[cfg(target_os = "linux")]
