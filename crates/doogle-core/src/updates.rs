@@ -153,15 +153,19 @@ pub fn download_and_stage(
     fetcher: &dyn Fetcher,
 ) -> Result<(), String> {
     let safe = engine::safe_version_dir(version)?;
-    let dest = layout
-        .updates_root()
-        .join(format!("engine-{safe}.{}", archive_suffix(url)));
+    let dest = layout.updates_root().join(format!(
+        "engine-{safe}-{}.{}",
+        std::process::id(),
+        archive_suffix(url)
+    ));
     fetcher.get_to(url, &dest)?;
     if let Err(err) = verify_file(&dest, sha256) {
         let _ = fs::remove_file(&dest);
         return Err(err);
     }
-    engine::stage_archive(&layout.engine_root(), &safe, sha256, &dest)
+    let staged = engine::stage_archive(&layout.engine_root(), &safe, sha256, &dest);
+    let _ = fs::remove_file(&dest);
+    staged
 }
 
 fn archive_suffix(url: &str) -> &'static str {

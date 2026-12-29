@@ -90,7 +90,8 @@ pub fn lock_engine(engine_root: &Path) -> Result<EngineGuard, String> {
             .open(&path)
         {
             Ok(mut file) => {
-                let _ = writeln!(file, "{}", std::process::id());
+                writeln!(file, "{}", std::process::id()).map_err(|err| err.to_string())?;
+                file.sync_all().map_err(|err| err.to_string())?;
                 return Ok(EngineGuard { path });
             }
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
@@ -109,13 +110,25 @@ pub fn lock_engine(engine_root: &Path) -> Result<EngineGuard, String> {
 }
 
 fn lock_is_stale(path: &Path) -> bool {
-    let Ok(text) = fs::read_to_string(path) else {
-        return true;
-    };
-    let Ok(pid) = text.trim().parse::<u32>() else {
-        return true;
-    };
-    !pid_is_running(pid)
+    // The holder creates the file before the PID is written. An empty or
+    // unreadable lock is still live until it sits unchanged for a few seconds.
+    for _ in 0..8 {
+        match fs::read_to_string(path) {
+            Ok(text) => {
+                if let Ok(pid) = text.trim().parse::<u32>() {
+                    return !pid_is_running(pid);
+                }
+            }
+            Err(_) => return false,
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    lock_age(path).map(|age| age > Duration::from_secs(5)).unwrap_or(false)
+}
+
+fn lock_age(path: &Path) -> Option<Duration> {
+    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    SystemTime::now().duration_since(modified).ok()
 }
 
 fn pid_is_running(pid: u32) -> bool {
@@ -760,6 +773,28 @@ mod tests {
             b"current"
         );
         assert!(load_state(&dir).unwrap().pending.is_none());
+    }
+
+    #[test]
+    fn engine_lock_lets_only_one_holder_in_at_a_time() {
+        let dir = crate::util::test_dir("engine-lock");
+        let first = lock_engine(&dir).unwrap();
+        let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = std::sync::Arc::clone(&started);
+        let waiter_dir = dir.clone();
+        let waiter = std::thread::spawn(move || {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            lock_engine(&waiter_dir)
+        });
+        while !started.load(std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        assert!(dir.join("engine.lock").is_file());
+        drop(first);
+        let second = waiter.join().unwrap().unwrap();
+        drop(second);
+        assert!(!dir.join("engine.lock").exists());
     }
 
     #[test]
