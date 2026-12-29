@@ -1,16 +1,16 @@
-# Copy Doogle Pro's flat Chromium policy file into HKCU for the current user.
+# Copy Blenheim Pro's flat Chromium policy file into HKCU for the current user.
 # ShowHomeButton is always set, and other values already in the key are kept.
 # No administrator account is required.
 
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $candidates = @(
-    (Join-Path $here "..\data\policies\doogle-pro-policy.json"),
-    (Join-Path $env:APPDATA "DooglePro\policies\doogle-pro-policy.json")
+    (Join-Path $here "..\data\policies\blenheim-pro-policy.json"),
+    (Join-Path $env:APPDATA "BlenheimPro\policies\blenheim-pro-policy.json")
 )
 $jsonPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $jsonPath) {
-    Write-Error "Policy file not found. Start Doogle Pro once so it can write policies."
+    Write-Error "Policy file not found. Start Blenheim Pro once so it can write policies."
 }
 $policy = Get-Content -Raw -Path $jsonPath | ConvertFrom-Json
 $key = "HKCU:\Software\Policies\Chromium"
@@ -28,4 +28,4 @@ foreach ($prop in $policy.PSObject.Properties) {
         New-ItemProperty -Path $key -Name $name -Value ([string]$value) -PropertyType String -Force | Out-Null
     }
 }
-Write-Output "Installed Doogle Pro policies for the current user from $jsonPath"
+Write-Output "Installed Blenheim Pro policies for the current user from $jsonPath"
