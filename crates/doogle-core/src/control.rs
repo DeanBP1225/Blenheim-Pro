@@ -172,9 +172,27 @@ pub fn parse_request(buffer: &[u8]) -> Result<Request, String> {
 }
 
 fn render_page(template: &str, token: &str) -> String {
+    let password_lock = if cfg!(windows) {
+        "Windows Hello or PIN"
+    } else {
+        "GNOME Keyring or a master password"
+    };
+    let password_note = if cfg!(windows) {
+        "Windows keeps another browser's built-in passwords inside that browser. Bitwarden and Vaultwarden sync once their extension settings are copied. A CSV from the other browser can be saved here, then imported from Doogle Pro's password manager."
+    } else {
+        "Linux keeps another browser's built-in passwords inside that browser. Bitwarden and Vaultwarden sync once their extension settings are copied. A CSV from the other browser can be saved here, then imported from Doogle Pro's password manager."
+    };
+    let engine_label = if cfg!(windows) {
+        "Ungoogled Chromium for Windows x64"
+    } else {
+        "Ungoogled Chromium for Linux x86_64"
+    };
     template
         .replace("__DOOGLE_TOKEN__", token)
         .replace("__DOOGLE_ICON__", crate::icon::mascot_data_uri())
+        .replace("__PASSWORD_LOCK__", password_lock)
+        .replace("__PASSWORD_NOTE__", password_note)
+        .replace("__ENGINE_LABEL__", engine_label)
 }
 
 fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -418,7 +436,7 @@ impl ControlCenter {
             "app_update_manifest_url": self.settings.app_update_manifest_url,
             "updates": self.last_report.as_ref().map(updates::update_report_json).unwrap_or_else(|| json!({
                 "engine": {"state": if state.current_version.is_some() {"installed"} else {"missing"}},
-                "app": {"state": if self.settings.app_update_manifest_url.trim().is_empty() {"not_configured"} else {"unknown"}}
+                "app": {"state": self.cached_app_update_state()}
             })),
             "guide": extension_guide().iter().map(|step| json!({"title": step.title, "body": step.body})).collect::<Vec<_>>(),
             "shortcuts": shortcuts().iter().map(|item| json!({"keys": item.keys, "action": item.action})).collect::<Vec<_>>()
@@ -801,6 +819,14 @@ impl ControlCenter {
             .ok()
             .and_then(|value| value.get("update_available").and_then(Value::as_bool))
             .unwrap_or(false)
+    }
+
+    fn cached_app_update_state(&self) -> &'static str {
+        if self.cached_update_available() {
+            "available"
+        } else {
+            "up_to_date"
+        }
     }
 
     fn update_live(&self) -> Response {
@@ -1451,13 +1477,18 @@ mod tests {
         assert!(html.contains("token-test"));
         assert!(!html.contains("__DOOGLE_TOKEN__"));
         assert!(!html.contains("__DOOGLE_ICON__"));
+        assert!(!html.contains("__PASSWORD_LOCK__"));
+        assert!(!html.contains("__ENGINE_LABEL__"));
+        assert!(html.contains("Linux x86_64") || html.contains("Windows x64"));
         assert!(html.contains("data:image/png;base64,"));
         assert!(html.contains("default-src 'none'"));
         assert!(html.contains("No Google services"));
         assert!(html.contains("about-engine-note"));
         assert!(html.contains("Download and install update"));
         assert!(html.contains("It installs the next time Doogle Pro starts."));
-        assert!(text.contains("1.0.7"));
+        assert!(text.contains("1.0.8"));
+        assert!(!text.contains("not_configured"));
+        assert!(text.contains("up_to_date"));
         let welcome = center.handle(&request("GET", "/welcome", None, ""), true);
         let welcome_html = String::from_utf8(welcome.body).unwrap();
         assert!(welcome_html.contains("Pick your theme"));
@@ -1474,7 +1505,7 @@ mod tests {
         assert!(launcher_banner(47331).contains("DuckDuckGo"));
         assert!(!launcher_banner(47331).contains("Leave this window open"));
         assert!(launcher_banner(47331).contains("background"));
-        assert!(launcher_banner(47331).contains("1.0.7"));
+        assert!(launcher_banner(47331).contains("1.0.8"));
         assert!(host_is_loopback("127.0.0.1:47331"));
         assert!(!host_is_loopback("example.com"));
     }

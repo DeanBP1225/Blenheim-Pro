@@ -54,11 +54,20 @@ pub fn chrome_user_data_dir(override_path: Option<&Path>) -> PathBuf {
             return PathBuf::from(value);
         }
     }
-    dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("Google")
-        .join("Chrome")
-        .join("User Data")
+    #[cfg(windows)]
+    {
+        dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Google")
+            .join("Chrome")
+            .join("User Data")
+    }
+    #[cfg(not(windows))]
+    {
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("google-chrome")
+    }
 }
 
 pub fn brave_user_data_dir(override_path: Option<&Path>) -> PathBuf {
@@ -72,11 +81,21 @@ pub fn brave_user_data_dir(override_path: Option<&Path>) -> PathBuf {
             return PathBuf::from(value);
         }
     }
-    dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("BraveSoftware")
-        .join("Brave-Browser")
-        .join("User Data")
+    #[cfg(windows)]
+    {
+        dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("BraveSoftware")
+            .join("Brave-Browser")
+            .join("User Data")
+    }
+    #[cfg(not(windows))]
+    {
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("BraveSoftware")
+            .join("Brave-Browser")
+    }
 }
 
 pub fn list_brave_profiles(root: &Path) -> Vec<BraveProfile> {

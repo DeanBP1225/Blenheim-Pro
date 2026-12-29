@@ -12,7 +12,9 @@ use crate::checksum::verify_file;
 use crate::engine::{self, ApplyOutcome, EngineState};
 use crate::fetch::Fetcher;
 use crate::paths::Layout;
-use crate::releases::{parse_app_manifest, select_engine_asset, AppManifest, ENGINE_RELEASE_API};
+use crate::releases::{
+    engine_release_api, parse_app_manifest, select_engine_asset, AppManifest,
+};
 use crate::settings::Settings;
 use crate::util::write_json;
 use crate::version::is_newer;
@@ -100,8 +102,16 @@ pub fn check_for_updates(
 }
 
 fn check_engine(layout: &Layout, fetcher: &dyn Fetcher) -> EngineCheck {
+    let _guard = match engine::lock_engine(&layout.engine_root()) {
+        Ok(guard) => guard,
+        Err(err) => return EngineCheck::Failed { detail: err },
+    };
+    check_engine_locked(layout, fetcher)
+}
+
+fn check_engine_locked(layout: &Layout, fetcher: &dyn Fetcher) -> EngineCheck {
     let state = engine::load_state(&layout.engine_root()).unwrap_or_default();
-    let release = match fetcher.get_text(ENGINE_RELEASE_API) {
+    let release = match fetcher.get_text(engine_release_api()) {
         Ok(body) => body,
         Err(err) => return EngineCheck::Failed { detail: err },
     };
@@ -114,6 +124,16 @@ fn check_engine(layout: &Layout, fetcher: &dyn Fetcher) -> EngineCheck {
         if have_binary && !is_newer(&asset.version, current) {
             return EngineCheck::UpToDate {
                 version: current.clone(),
+            };
+        }
+    }
+    if let Some(pending) = &state.pending {
+        if pending.version == asset.version
+            && engine::find_chrome(&layout.engine_root().join("staging").join(&pending.staged_dirname))
+                .is_some()
+        {
+            return EngineCheck::Staged {
+                version: pending.version.clone(),
             };
         }
     }
@@ -133,19 +153,36 @@ pub fn download_and_stage(
     fetcher: &dyn Fetcher,
 ) -> Result<(), String> {
     let safe = engine::safe_version_dir(version)?;
-    let dest = layout.updates_root().join(format!("engine-{safe}.zip"));
+    let dest = layout.updates_root().join(format!(
+        "engine-{safe}-{}.{}",
+        std::process::id(),
+        archive_suffix(url)
+    ));
     fetcher.get_to(url, &dest)?;
     if let Err(err) = verify_file(&dest, sha256) {
         let _ = fs::remove_file(&dest);
         return Err(err);
     }
-    engine::stage_zip(&layout.engine_root(), &safe, sha256, &dest)
+    let staged = engine::stage_archive(&layout.engine_root(), &safe, sha256, &dest);
+    let _ = fs::remove_file(&dest);
+    staged
+}
+
+fn archive_suffix(url: &str) -> &'static str {
+    let lower = url.to_ascii_lowercase();
+    if lower.ends_with(".tar.xz") {
+        "tar.xz"
+    } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+        "tar.gz"
+    } else {
+        "zip"
+    }
 }
 
 fn check_app(layout: &Layout, settings: &Settings, fetcher: &dyn Fetcher) -> AppCheck {
     let url = settings.app_update_manifest_url.trim();
     if url.is_empty() {
-        return AppCheck::NotConfigured;
+        return check_github_app(settings.github_repo(), env!("CARGO_PKG_VERSION"), fetcher);
     }
     let body = match fetcher.get_text(url) {
         Ok(body) => body,
@@ -287,16 +324,23 @@ pub fn install_setup_release(
             return Err(err);
         }
     }
-    if release.asset_name.to_ascii_lowercase().ends_with(".exe") {
+    let lower = release.asset_name.to_ascii_lowercase();
+    if lower.ends_with(".exe") {
         return Ok(asset_bytes_ready.to_path_buf());
     }
     let unpacked = updates_root.join("setup-unpacked");
     let _ = fs::remove_dir_all(&unpacked);
-    engine::extract_zip(asset_bytes_ready, &unpacked)?;
-    find_setup_exe(&unpacked).ok_or_else(|| "the update zip did not contain DoogleProSetup.exe".into())
+    engine::extract_archive(asset_bytes_ready, &unpacked)?;
+    find_setup_binary(&unpacked).ok_or_else(|| {
+        if cfg!(windows) {
+            "the update zip did not contain DoogleProSetup.exe".into()
+        } else {
+            "the update archive did not contain DoogleProSetup".into()
+        }
+    })
 }
 
-fn find_setup_exe(root: &Path) -> Option<PathBuf> {
+fn find_setup_binary(root: &Path) -> Option<PathBuf> {
     let mut found = None;
     fn walk(dir: &Path, found: &mut Option<PathBuf>) {
         let Ok(entries) = fs::read_dir(dir) else { return };
@@ -309,11 +353,21 @@ fn find_setup_exe(root: &Path) -> Option<PathBuf> {
                 .and_then(|name| name.to_str())
                 .map(|name| {
                     let lower = name.to_ascii_lowercase();
-                    lower.starts_with("doogleprosetup") && lower.ends_with(".exe")
+                    lower == "doogleprosetup"
+                        || lower == "doogleprosetup.exe"
+                        || (lower.starts_with("doogleprosetup") && lower.ends_with(".exe"))
+                        || lower == "install.sh"
                 })
                 .unwrap_or(false)
             {
-                *found = Some(path);
+                let prefer = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map(|name| name.to_ascii_lowercase() != "install.sh")
+                    .unwrap_or(true);
+                if found.is_none() || prefer {
+                    *found = Some(path);
+                }
             }
         }
     }
@@ -324,8 +378,24 @@ fn find_setup_exe(root: &Path) -> Option<PathBuf> {
 pub fn launch_setup(exe: &Path) -> Result<(), String> {
     let mut command = std::process::Command::new(exe);
     command.arg("--upgrade");
+    if !cfg!(windows) {
+        command.arg("--silent");
+    }
     crate::process::hide_console_window(&mut command);
     command.spawn().map(|_| ()).map_err(|err| err.to_string())
+}
+
+pub fn render_linux_apply_script(install_dir: &Path, setup: &Path) -> String {
+    format!(
+        "#!/bin/sh\n\
+         # Doogle Pro Linux self-update. The launcher has already verified the SHA-256.\n\
+         set -eu\n\
+         sleep 2\n\
+         \"{setup}\" --upgrade --silent\n\
+         \"{install}/DooglePro\" >/dev/null 2>&1 &\n",
+        setup = setup.display(),
+        install = install_dir.display()
+    )
 }
 
 pub fn render_windows_apply_script(install_dir: &Path, staged_zip: &Path) -> String {
@@ -341,12 +411,46 @@ pub fn render_windows_apply_script(install_dir: &Path, staged_zip: &Path) -> Str
     )
 }
 
+pub fn check_github_app(repo: &str, current: &str, fetcher: &dyn Fetcher) -> AppCheck {
+    match load_setup_release(repo, current, fetcher) {
+        Ok(release) if is_newer(&release.version, current) => AppCheck::Available {
+            version: release.version,
+            staged: false,
+            notes: release.notes,
+        },
+        Ok(_) => AppCheck::UpToDate,
+        Err(err) if github_release_has_no_platform_asset(&err) => AppCheck::UpToDate,
+        Err(err) => AppCheck::Failed { detail: err },
+    }
+}
+
+pub fn github_release_has_no_platform_asset(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("no doogle pro installer")
+        || lower.contains("no installer asset")
+        || lower.contains("release feed has no")
+}
+
+pub fn format_github_app_report(app: &AppCheck) -> String {
+    match app {
+        AppCheck::Available { version, notes, .. } => {
+            format!("Doogle Pro {version} is available. {notes}")
+        }
+        AppCheck::Failed { detail } => format!("Doogle Pro update check failed: {detail}"),
+        AppCheck::ChannelMismatch { manifest_channel } => {
+            format!("The manifest is for the {manifest_channel} channel, so it was left alone.")
+        }
+        AppCheck::NotConfigured | AppCheck::UpToDate => "Doogle Pro is up to date.".into(),
+    }
+}
+
 pub fn prepare_engine(
     layout: &Layout,
     fetcher: &dyn Fetcher,
     in_use: bool,
     probe: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<EngineState, String> {
+    let _guard = engine::lock_engine(&layout.engine_root())?;
     let outcome = engine::apply_pending(&layout.engine_root(), in_use, probe)?;
     if let Some(chrome) = engine::current_chrome(&layout.engine_root()) {
         if !in_use {
@@ -358,22 +462,28 @@ pub fn prepare_engine(
     if matches!(outcome, ApplyOutcome::Busy) {
         return Err("the browser is still using the engine, so the update stayed staged".into());
     }
-    let report = check_for_updates(layout, &Settings::default(), fetcher);
-    match report.engine {
+    let engine_check = check_engine_locked(layout, fetcher);
+    match engine_check {
         EngineCheck::Staged { .. } => {
             let applied = engine::apply_pending(&layout.engine_root(), false, probe)?;
             match applied {
                 ApplyOutcome::Applied { .. } => engine::load_state(&layout.engine_root()),
                 ApplyOutcome::NoPending => Err("the engine download did not stay staged".into()),
-                ApplyOutcome::RolledBack { failed_version, .. } => Err(format!(
-                    "engine {failed_version} failed to start and was rolled back"
-                )),
+                ApplyOutcome::RolledBack { failed_version, .. } => {
+                    let detail = engine::load_state(&layout.engine_root())
+                        .ok()
+                        .and_then(|state| state.last_failure)
+                        .unwrap_or_else(|| "the new engine did not start".into());
+                    Err(format!(
+                        "engine {failed_version} failed to start and was rolled back: {detail}"
+                    ))
+                }
                 ApplyOutcome::Busy => Err("engine files are in use".into()),
                 ApplyOutcome::Failed { detail } => Err(detail),
             }
         }
         EngineCheck::UpToDate { version } => Err(format!(
-            "Ungoogled Chromium {version} is recorded but chrome.exe is missing"
+            "Ungoogled Chromium {version} is recorded but the browser binary is missing"
         )),
         EngineCheck::Failed { detail } => Err(detail),
     }
@@ -388,11 +498,7 @@ pub fn format_update_report(report: &UpdateReport) -> String {
         EngineCheck::Failed { detail } => format!("Chromium update check failed: {detail}"),
     };
     let app = match &report.app {
-        AppCheck::NotConfigured => {
-            "Doogle Pro beta updates are not configured. Set a manifest URL in Settings when Dean publishes one."
-                .into()
-        }
-        AppCheck::UpToDate => "Doogle Pro is up to date on the beta channel.".into(),
+        AppCheck::NotConfigured | AppCheck::UpToDate => "Doogle Pro is up to date.".into(),
         AppCheck::Available {
             version,
             staged,
@@ -421,8 +527,7 @@ pub fn update_report_json(report: &UpdateReport) -> Value {
             EngineCheck::Failed { detail } => json!({"state": "failed", "detail": detail}),
         },
         "app": match &report.app {
-            AppCheck::NotConfigured => json!({"state": "not_configured"}),
-            AppCheck::UpToDate => json!({"state": "up_to_date"}),
+            AppCheck::NotConfigured | AppCheck::UpToDate => json!({"state": "up_to_date"}),
             AppCheck::Available { version, staged, notes } => json!({"state": "available", "version": version, "staged": staged, "notes": notes}),
             AppCheck::ChannelMismatch { manifest_channel } => json!({"state": "channel_mismatch", "channel": manifest_channel}),
             AppCheck::Failed { detail } => json!({"state": "failed", "detail": detail}),
@@ -451,6 +556,23 @@ mod tests {
     use zip::CompressionMethod;
     use zip::ZipWriter;
 
+    struct SlowFetcher {
+        inner: ScriptedFetcher,
+    }
+
+    impl Fetcher for SlowFetcher {
+        fn get_text(&self, url: &str) -> Result<String, String> {
+            self.inner.get_text(url)
+        }
+        fn get_to(&self, url: &str, dest: &Path) -> Result<(), String> {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            self.inner.get_to(url, dest)
+        }
+        fn probe_http(&self, url: &str) -> bool {
+            self.inner.probe_http(url)
+        }
+    }
+
     fn engine_zip(dir: &Path) -> (Vec<u8>, String) {
         let zip_path = dir.join("make.zip");
         let file = fs::File::create(&zip_path).unwrap();
@@ -464,21 +586,71 @@ mod tests {
         (bytes, sha)
     }
 
+    fn engine_fixture(dir: &Path) -> (Vec<u8>, String, String, String) {
+        if cfg!(windows) {
+            let (bytes, sha) = engine_zip(dir);
+            (
+                bytes,
+                sha,
+                "https://example.invalid/ungoogled-chromium_2.0.0_windows_x64.zip".into(),
+                "ungoogled-chromium_2.0.0_windows_x64.zip".into(),
+            )
+        } else {
+            let payload = dir.join("linux-payload");
+            fs::create_dir_all(&payload).unwrap();
+            fs::write(payload.join("chrome"), b"engine").unwrap();
+            let tar_path = dir.join("make.tar.xz");
+            let status = std::process::Command::new("tar")
+                .args([
+                    "-cJf",
+                    tar_path.to_str().unwrap(),
+                    "-C",
+                    payload.to_str().unwrap(),
+                    "chrome",
+                ])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let bytes = fs::read(&tar_path).unwrap();
+            let sha = crate::checksum::sha256_hex(&bytes);
+            (
+                bytes,
+                sha,
+                "https://example.invalid/ungoogled-chromium-2.0.0-x86_64_linux.tar.xz".into(),
+                "ungoogled-chromium-2.0.0-x86_64_linux.tar.xz".into(),
+            )
+        }
+    }
+
     #[test]
     fn stages_a_newer_verified_engine_and_leaves_an_older_one_alone() {
         let dir = crate::util::test_dir("updates");
         let layout = Layout::new(&dir);
         layout.ensure().unwrap();
-        let (bytes, sha) = engine_zip(&dir);
-        let url = "https://example.invalid/ungoogled-chromium_2.0.0_windows_x64.zip";
+        let (bytes, sha, url, asset_name) = engine_fixture(&dir);
         let release = format!(
-            r#"{{"tag_name":"2.0.0","assets":[{{"name":"ungoogled-chromium_2.0.0_windows_x64.zip","browser_download_url":"{url}","digest":"sha256:{sha}"}}]}}"#
+            r#"{{"tag_name":"2.0.0","assets":[{{"name":"{asset_name}","browser_download_url":"{url}","digest":"sha256:{sha}"}}]}}"#
         );
         let mut fetcher = ScriptedFetcher::default();
         fetcher
             .texts
-            .insert(ENGINE_RELEASE_API.into(), release.clone());
-        fetcher.files.insert(url.into(), bytes.clone());
+            .insert(crate::releases::engine_release_api().into(), release.clone());
+        fetcher.files.insert(url.clone(), bytes.clone());
+        let repo = crate::settings::DEFAULT_GITHUB_REPO;
+        let current_release = format!(
+            r#"{{"tag_name":"v{}","assets":[{{"name":"DooglePro-Installer-{}-linux-x86_64.tar.gz","size":2,"browser_download_url":"https://example.invalid/linux.tar.gz"}},{{"name":"DooglePro-Installer-{}-windows-x64.zip","size":2,"browser_download_url":"https://example.invalid/win.zip"}}]}}"#,
+            env!("CARGO_PKG_VERSION"),
+            env!("CARGO_PKG_VERSION"),
+            env!("CARGO_PKG_VERSION")
+        );
+        fetcher.texts.insert(
+            crate::releases::github_releases_api(repo).unwrap(),
+            format!("[{current_release}]"),
+        );
+        fetcher.texts.insert(
+            crate::releases::github_latest_api(repo).unwrap(),
+            current_release,
+        );
         let mut settings = Settings::default();
         let report = check_for_updates(&layout, &settings, &fetcher);
         assert_eq!(
@@ -487,13 +659,13 @@ mod tests {
                 version: "2.0.0".into()
             }
         );
-        assert_eq!(report.app, AppCheck::NotConfigured);
+        assert_eq!(report.app, AppCheck::UpToDate);
         assert!(engine::load_state(&layout.engine_root())
             .unwrap()
             .pending
             .is_some());
         let hits = fetcher.hits.lock().unwrap().clone();
-        assert!(hits.iter().any(|hit| hit == url));
+        assert!(hits.iter().any(|hit| hit == &url));
 
         fs::create_dir_all(layout.engine_root().join("current")).unwrap();
         fs::write(
@@ -510,7 +682,9 @@ mod tests {
         )
         .unwrap();
         fetcher.hits.lock().unwrap().clear();
-        fetcher.texts.insert(ENGINE_RELEASE_API.into(), release);
+        fetcher
+            .texts
+            .insert(crate::releases::engine_release_api().into(), release);
         let report = check_for_updates(&layout, &settings, &fetcher);
         assert_eq!(
             report.engine,
@@ -518,7 +692,7 @@ mod tests {
                 version: "9.0.0".into()
             }
         );
-        assert!(!fetcher.hits.lock().unwrap().iter().any(|hit| hit == url));
+        assert!(!fetcher.hits.lock().unwrap().iter().any(|hit| hit == &url));
 
         settings.app_update_manifest_url = "https://example.invalid/manifest.json".into();
         settings.update_channel = "beta".into();
@@ -559,8 +733,141 @@ mod tests {
         assert!(script.contains("timeout /t 2"));
         assert!(script.contains("DooglePro-1.1.0.zip"));
         assert!(script.contains("DooglePro.exe"));
+        let linux_script = render_linux_apply_script(
+            Path::new("/home/dave/.local/share/DooglePro"),
+            Path::new("/home/dave/.config/DooglePro/updates/DoogleProSetup"),
+        );
+        assert!(linux_script.contains("--upgrade --silent"));
+        assert!(linux_script.contains("DooglePro"));
+        assert!(!linux_script.contains("192.168."));
         let text = format_update_report(&available);
         assert!(text.contains("staged") || text.contains("1.1.0"));
+        assert!(!text.contains("Dean"));
+        assert!(!text.to_ascii_lowercase().contains("manifest"));
+    }
+
+    #[test]
+    fn github_cli_check_treats_an_older_or_other_platform_release_as_current() {
+        let mut fetcher = ScriptedFetcher::default();
+        let repo = crate::settings::DEFAULT_GITHUB_REPO;
+        let latest = crate::releases::github_latest_api(repo).unwrap();
+        let feed = crate::releases::github_releases_api(repo).unwrap();
+        fetcher.texts.insert(
+            feed,
+            r#"[{"tag_name":"v1.0.7","prerelease":false,"assets":[{"name":"DooglePro-Installer-1.0.7-windows-x64.zip","size":2,"browser_download_url":"https://example.invalid/win.zip"}]}]"#
+                .into(),
+        );
+        fetcher.texts.insert(
+            latest,
+            r#"{"tag_name":"v1.0.7","assets":[{"name":"DooglePro-Installer-1.0.7-windows-x64.zip","size":2,"browser_download_url":"https://example.invalid/win.zip"}]}"#
+                .into(),
+        );
+        let app = check_github_app(repo, "1.0.8", &fetcher);
+        assert_eq!(app, AppCheck::UpToDate);
+        let text = format_github_app_report(&app);
+        assert!(text.contains("up to date"));
+        assert!(!text.contains("Dean"));
+        assert!(!text.to_ascii_lowercase().contains("manifest"));
+    }
+
+    #[test]
+    fn does_not_stage_the_engine_version_that_is_already_current() {
+        let dir = crate::util::test_dir("engine-current");
+        let layout = Layout::new(&dir);
+        layout.ensure().unwrap();
+        let (bytes, sha, url, asset_name) = engine_fixture(&dir);
+        let release = format!(
+            r#"{{"tag_name":"2.0.0","assets":[{{"name":"{asset_name}","browser_download_url":"{url}","digest":"sha256:{sha}"}}]}}"#
+        );
+        let chrome_name = if cfg!(windows) { "chrome.exe" } else { "chrome" };
+        fs::create_dir_all(layout.engine_root().join("current")).unwrap();
+        fs::write(
+            layout.engine_root().join("current").join(chrome_name),
+            b"installed",
+        )
+        .unwrap();
+        engine::save_state(
+            &layout.engine_root(),
+            &EngineState {
+                current_version: Some("2.0.0".into()),
+                ..EngineState::default()
+            },
+        )
+        .unwrap();
+        let mut fetcher = ScriptedFetcher::default();
+        fetcher
+            .texts
+            .insert(crate::releases::engine_release_api().into(), release);
+        fetcher.files.insert(url.clone(), bytes);
+        let report = check_for_updates(&layout, &Settings::default(), &fetcher);
+        assert_eq!(
+            report.engine,
+            EngineCheck::UpToDate {
+                version: "2.0.0".into()
+            }
+        );
+        assert!(engine::load_state(&layout.engine_root())
+            .unwrap()
+            .pending
+            .is_none());
+        assert!(!fetcher.hits.lock().unwrap().iter().any(|hit| hit == &url));
+    }
+
+    #[test]
+    fn concurrent_prepare_and_update_check_share_one_engine_download() {
+        let dir = crate::util::test_dir("engine-race");
+        let layout = Layout::new(&dir);
+        layout.ensure().unwrap();
+        let (bytes, sha, url, asset_name) = engine_fixture(&dir);
+        let release = format!(
+            r#"{{"tag_name":"2.0.0","assets":[{{"name":"{asset_name}","browser_download_url":"{url}","digest":"sha256:{sha}"}}]}}"#
+        );
+        let fetcher = std::sync::Arc::new(SlowFetcher {
+            inner: {
+                let mut inner = ScriptedFetcher::default();
+                inner
+                    .texts
+                    .insert(crate::releases::engine_release_api().into(), release);
+                inner.files.insert(url.clone(), bytes);
+                inner
+            },
+        });
+        let layout_a = layout.clone();
+        let layout_b = layout.clone();
+        let fetch_a = std::sync::Arc::clone(&fetcher);
+        let fetch_b = std::sync::Arc::clone(&fetcher);
+        let first = std::thread::spawn(move || {
+            prepare_engine(&layout_a, fetch_a.as_ref(), false, &|_| Ok(()))
+        });
+        let second = std::thread::spawn(move || {
+            check_for_updates(&layout_b, &Settings::default(), fetch_b.as_ref())
+        });
+        let prepared = first.join().unwrap();
+        let report = second.join().unwrap();
+        assert!(prepared.is_ok(), "{prepared:?}");
+        assert!(engine::current_chrome(&layout.engine_root()).is_some());
+        let state = engine::load_state(&layout.engine_root()).unwrap();
+        assert_eq!(state.current_version.as_deref(), Some("2.0.0"));
+        if let Some(pending) = state.pending {
+            assert_ne!(pending.version, "2.0.0");
+        }
+        assert!(
+            matches!(
+                report.engine,
+                EngineCheck::UpToDate { .. } | EngineCheck::Staged { .. }
+            ),
+            "{:?}",
+            report.engine
+        );
+        let downloads = fetcher
+            .inner
+            .hits
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|hit| *hit == &url)
+            .count();
+        assert_eq!(downloads, 1, "engine archive should download once");
     }
 
     #[test]
@@ -577,19 +884,61 @@ mod tests {
         assert_eq!(recorded.version, "1.0.0");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn linux_installer_hash_is_required_before_setup_runs() {
+        let dir = crate::util::test_dir("linux-setup-hash");
+        let payload = dir.join("payload");
+        fs::create_dir_all(&payload).unwrap();
+        fs::write(payload.join("DoogleProSetup"), b"#!/bin/sh\nexit 0\n").unwrap();
+        let archive = dir.join("DooglePro-Installer-1.0.8-linux-x86_64.tar.gz");
+        let status = std::process::Command::new("tar")
+            .args([
+                "-czf",
+                archive.to_str().unwrap(),
+                "-C",
+                payload.to_str().unwrap(),
+                "DoogleProSetup",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let sha = crate::checksum::sha256_file(&archive).unwrap();
+        let sums = format!("{sha}  DooglePro-Installer-1.0.8-linux-x86_64.tar.gz\n");
+        let release = crate::releases::SetupRelease {
+            tag: "v1.0.8".into(),
+            version: "1.0.8".into(),
+            notes: String::new(),
+            html_url: String::new(),
+            asset_name: "DooglePro-Installer-1.0.8-linux-x86_64.tar.gz".into(),
+            asset_size: 1,
+            download_url: "https://example.invalid/linux.tar.gz".into(),
+            checksum_name: Some("SHA256SUMS.txt".into()),
+            checksum_url: Some("https://example.invalid/SHA256SUMS.txt".into()),
+        };
+        let setup = install_setup_release(&dir, &release, Some(&sums), &archive).unwrap();
+        assert!(setup.ends_with("DoogleProSetup"));
+        let bad = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  DooglePro-Installer-1.0.8-linux-x86_64.tar.gz\n";
+        let err = install_setup_release(&dir, &release, Some(bad), &archive).unwrap_err();
+        assert!(err.contains("SHA-256"));
+    }
+
     #[test]
     fn bad_checksum_does_not_stage() {
         let dir = crate::util::test_dir("bad-engine");
         let layout = Layout::new(&dir);
         layout.ensure().unwrap();
         let mut fetcher = ScriptedFetcher::default();
-        fetcher
-            .files
-            .insert("https://example.invalid/e.zip".into(), b"nope".to_vec());
+        let url = if cfg!(windows) {
+            "https://example.invalid/e.zip"
+        } else {
+            "https://example.invalid/e.tar.xz"
+        };
+        fetcher.files.insert(url.into(), b"nope".to_vec());
         let err = download_and_stage(
             &layout,
             "1.0.0",
-            "https://example.invalid/e.zip",
+            url,
             &crate::checksum::sha256_hex(b"other"),
             &fetcher,
         )

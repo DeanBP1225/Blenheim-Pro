@@ -257,14 +257,14 @@ impl InstallerFile {
         }
     }
 
-    pub fn into_request(self, upgrading: bool) -> InstallRequest {
+    pub fn into_request(self, _upgrading: bool) -> InstallRequest {
         InstallRequest {
             root: self.install_dir,
             desktop_shortcut: self.desktop_shortcut,
             start_menu_shortcut: self.start_menu_shortcut,
             register_programs: self.register_default_apps,
             browsers: Vec::new(),
-            close_browsers: if upgrading { true } else { self.close_open_browsers },
+            close_browsers: self.close_open_browsers,
             reset_wizard: false,
             search_engine: self.search_engine,
             searxng_url: self.searxng_url,
@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(entry.key, UNINSTALL_KEY);
         assert!(entry.uninstall_string.contains("DoogleProSetup.exe"));
         assert!(entry.uninstall_string.contains("--uninstall"));
-        assert_eq!(entry.display_version, "1.0.7");
+        assert_eq!(entry.display_version, "1.0.8");
         assert_eq!(taskbar_icon_poll_ms(0), 400);
         assert_eq!(taskbar_icon_poll_ms(9_000), 400);
         assert_eq!(taskbar_icon_poll_ms(10_000), 1500);
@@ -638,7 +638,7 @@ mod tests {
         assert!(manifest.contains("{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"));
         assert!(manifest.contains("{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"));
         assert!(manifest.contains("PerMonitorV2"));
-        assert!(manifest.contains("1.0.7.0"));
+        assert!(manifest.contains("1.0.8.0"));
         assert!(!manifest.contains("1.0.3-rc1.0"));
         let command = parse_setup_command(&[
             "DoogleProSetup.exe".into(),
@@ -692,20 +692,23 @@ mod tests {
         previous.github_repo = "dean-8gr2w/doogle-browser".into();
         previous.save(&dir.join("settings.json")).unwrap();
         let seeded = InstallerFile::from_settings(&crate::settings::Settings::load(&dir.join("settings.json")).unwrap(), Path::new(r"C:\Users\Dave\AppData\Local\DooglePro"));
-        let upgrade = seeded.into_request(true);
+        let upgrade = seeded.clone().into_request(true);
         assert!(upgrade.browsers.is_empty());
         assert!(upgrade.close_browsers);
+        let mut kept = seeded.clone();
+        kept.close_open_browsers = false;
+        assert!(!kept.into_request(true).close_browsers);
         assert_eq!(upgrade.search_engine, "startpage");
         assert_eq!(upgrade.password_default, "proton");
         assert_eq!(upgrade.github_repo, "dean-8gr2w/doogle-browser");
         std::fs::write(dir.join("DooglePro.exe"), b"MZ").unwrap();
         assert_eq!(remembered_version(&dir.join("missing"), &dir).as_deref(), Some("1.0.0"));
-        assert_eq!(upgrade_banner("1.0.6", "1.0.7"), "Upgrade: v1.0.6 → v1.0.7");
+        assert_eq!(upgrade_banner("1.0.7", "1.0.8"), "Upgrade: v1.0.7 → v1.0.8");
         let mut older = crate::settings::Settings::default();
         older.github_repo.clear();
         let seeded_blank = InstallerFile::from_settings(&older, Path::new(r"C:\DooglePro"));
         assert_eq!(seeded_blank.github_repo, crate::settings::DEFAULT_GITHUB_REPO);
-        assert_eq!(crate::VERSION, "1.0.7");
+        assert_eq!(crate::VERSION, "1.0.8");
         assert!(!settings.clear_feed);
         assert_eq!(settings.password_default, "proton");
         assert!(settings.password_proton);

@@ -88,9 +88,9 @@ fn launch(
     install_dir: &Path,
     fetcher: Box<dyn Fetcher>,
 ) -> Result<i32, String> {
-    if !cfg!(windows) {
+    if !cfg!(windows) && !cfg!(target_os = "linux") {
         return Err(
-            "Doogle Pro launches Ungoogled Chromium for Windows x64. This command is running on another operating system. Use the Windows package on the PC where you want the browser."
+            "Doogle Pro launches Ungoogled Chromium on Windows x64 and Linux x86_64. This command is running on another operating system."
                 .into(),
         );
     }
@@ -141,6 +141,37 @@ fn launch(
     let server = thread::spawn(move || control::serve(listener, server_center, server_shutdown));
     append_log(&log_path, &launcher_banner(port));
 
+    let engine_fetcher = match CurlFetcher::detect() {
+        Ok(fetcher) => fetcher,
+        Err(err) => {
+            shutdown.store(true, Ordering::Relaxed);
+            let _ = server.join();
+            let _ = fs::remove_file(layout.runtime_path());
+            log_err(&log_path, &err);
+            notify_user("Doogle Pro could not start", &err);
+            return Err(err);
+        }
+    };
+    if engine::current_chrome(&layout.engine_root()).is_none() {
+        notify_progress(
+            "Doogle Pro",
+            "Downloading Ungoogled Chromium. The browser opens when the engine is ready.",
+        );
+        append_log(&log_path, "downloading Ungoogled Chromium for the first launch");
+    }
+    let prepared = updates::prepare_engine(layout, &engine_fetcher, false, &|path| {
+        probe_chrome(path).map(|_| ())
+    });
+    if let Err(err) = prepared {
+        shutdown.store(true, Ordering::Relaxed);
+        let _ = server.join();
+        let _ = fs::remove_file(layout.runtime_path());
+        log_err(&log_path, &err);
+        close_progress();
+        notify_user("Doogle Pro could not start", &err);
+        return Err(err);
+    }
+
     let background_layout = layout.clone();
     let background_log = log_path.clone();
     thread::spawn(move || {
@@ -158,30 +189,16 @@ fn launch(
             background_settings.github_repo(),
             &fetcher,
         ) {
-            append_log(&background_log, &format!("GitHub release check skipped: {err}"));
+            if updates::github_release_has_no_platform_asset(&err) {
+                append_log(
+                    &background_log,
+                    "Doogle Pro is up to date. The latest GitHub release has no package for this platform.",
+                );
+            } else {
+                append_log(&background_log, &format!("GitHub release check skipped: {err}"));
+            }
         }
     });
-
-    let engine_fetcher = match CurlFetcher::detect() {
-        Ok(fetcher) => fetcher,
-        Err(err) => {
-            shutdown.store(true, Ordering::Relaxed);
-            let _ = server.join();
-            let _ = fs::remove_file(layout.runtime_path());
-            log_err(&log_path, &err);
-            return Err(err);
-        }
-    };
-    let prepared = updates::prepare_engine(layout, &engine_fetcher, false, &|path| {
-        probe_chrome(path).map(|_| ())
-    });
-    if let Err(err) = prepared {
-        shutdown.store(true, Ordering::Relaxed);
-        let _ = server.join();
-        let _ = fs::remove_file(layout.runtime_path());
-        log_err(&log_path, &err);
-        return Err(err);
-    }
     let launch_settings = center_settings(&center);
     let onboarding_complete = launch_settings.onboarding_complete;
     let mut urls = startup_urls(
@@ -211,11 +228,15 @@ fn launch(
             let _ = server.join();
             let _ = fs::remove_file(layout.runtime_path());
             log_err(&log_path, &err);
+            close_progress();
+            notify_user("Doogle Pro could not start", &err);
             return Err(err);
         }
     };
     #[cfg(windows)]
     register_theme_extensions(layout);
+    #[cfg(target_os = "linux")]
+    apply_linux_policies(layout);
     let mut browser = match process::spawn_hidden(&plan.chrome, &plan.args) {
         Ok(child) => child,
         Err(err) => {
@@ -223,6 +244,8 @@ fn launch(
             let _ = server.join();
             let _ = fs::remove_file(layout.runtime_path());
             log_err(&log_path, &err);
+            close_progress();
+            notify_user("Doogle Pro could not start", &err);
             return Err(err);
         }
     };
@@ -233,6 +256,7 @@ fn launch(
         &format!("chrome argv: {}", plan.args.join(" ")),
     );
     append_log(&log_path, "browser process started");
+    close_progress();
     #[cfg(windows)]
     {
         let stop = shutdown.clone();
@@ -303,24 +327,87 @@ fn wait_until_healthy(port: u16) -> bool {
 
 fn open_secondary(layout: &Layout, cli: &Cli, port: u16) -> Result<i32, String> {
     let log_path = layout.log_path();
-    let Some(chrome) = engine::current_chrome(&layout.engine_root()) else {
+    if engine::current_chrome(&layout.engine_root()).is_none() {
         append_log(
             &log_path,
             "Doogle Pro is already starting. The browser opens when the engine is ready.",
         );
         return Ok(0);
-    };
-    let mut args = vec![format!(
-        "--user-data-dir={}",
-        layout.profile_root().display()
-    )];
-    if cli.action == Action::Settings || cli.urls.is_empty() {
-        args.push(format!("http://127.0.0.1:{port}/"));
     }
-    args.extend(cli.urls.iter().cloned());
-    process::spawn_detached(&chrome, &args)?;
-    append_log(&log_path, "opened another browser window");
+    let settings = Settings::load(&layout.settings_path())?;
+    let mut urls = Vec::new();
+    if cli.action == Action::Settings || cli.urls.is_empty() {
+        urls.push(format!("http://127.0.0.1:{port}/"));
+    }
+    urls.extend(cli.urls.iter().cloned());
+    let mut plan = build_launch_plan(layout, &settings, &urls, cli.private, port)?;
+    if !plan.args.iter().any(|arg| arg == "--new-window") {
+        let insert_at = plan
+            .args
+            .iter()
+            .position(|arg| !arg.starts_with('-'))
+            .unwrap_or(plan.args.len());
+        plan.args.insert(insert_at, "--new-window".into());
+    }
+    append_log(
+        &log_path,
+        &format!("secondary chrome argv: {}", plan.args.join(" ")),
+    );
+    process::spawn_detached(&plan.chrome, &plan.args)?;
+    append_log(
+        &log_path,
+        "opened another browser window with the same profile and extension flags",
+    );
     Ok(0)
+}
+
+pub fn secondary_launch_args(
+    layout: &Layout,
+    settings: &Settings,
+    urls: &[String],
+    private: bool,
+    port: u16,
+) -> Result<Vec<String>, String> {
+    let mut args = build_launch_plan(layout, settings, urls, private, port)?.args;
+    if !args.iter().any(|arg| arg == "--new-window") {
+        let insert_at = args
+            .iter()
+            .position(|arg| !arg.starts_with('-'))
+            .unwrap_or(args.len());
+        args.insert(insert_at, "--new-window".into());
+    }
+    Ok(args)
+}
+
+fn notify_user(summary: &str, body: &str) {
+    #[cfg(target_os = "linux")]
+    crate::linux::notify(summary, body);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (summary, body);
+    }
+}
+
+fn notify_progress(summary: &str, body: &str) {
+    #[cfg(target_os = "linux")]
+    crate::linux::notify_progress(summary, body);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (summary, body);
+    }
+}
+
+fn close_progress() {
+    #[cfg(target_os = "linux")]
+    crate::linux::close_progress();
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_policies(layout: &Layout) {
+    let dirs = crate::linux::LinuxDirs::from_env();
+    if let Err(err) = crate::linux::write_chromium_policies(&dirs, &layout.policy_path()) {
+        append_log(&layout.log_path(), &format!("linux policy copy skipped: {err}"));
+    }
 }
 
 pub fn startup_urls(
@@ -602,8 +689,9 @@ mod tests {
         let layout = Layout::new(&dir);
         layout.ensure().unwrap();
         fs::create_dir_all(layout.engine_root().join("current")).unwrap();
+        let chrome_name = if cfg!(windows) { "chrome.exe" } else { "chrome" };
         fs::write(
-            layout.engine_root().join("current").join("chrome.exe"),
+            layout.engine_root().join("current").join(chrome_name),
             b"chrome",
         )
         .unwrap();
@@ -648,6 +736,11 @@ mod tests {
         assert!(restored.is_empty());
         let plan = build_launch_plan(&layout, &settings, &restored, false, 47331).unwrap();
         assert!(plan.args.iter().all(|arg| !arg.contains("facebook.com")));
+        let secondary = secondary_launch_args(&layout, &settings, &[], false, 47331).unwrap();
+        assert!(secondary.iter().any(|arg| arg.starts_with("--user-data-dir=")));
+        assert!(secondary.iter().any(|arg| arg.starts_with("--load-extension=")));
+        assert!(secondary.iter().any(|arg| arg.contains("privacy-shield")));
+        assert!(secondary.iter().any(|arg| arg == "--new-window"));
         let first = urls_for_chrome(Vec::new(), &pins, true, false);
         assert!(first.iter().any(|url| url.contains("facebook.com")));
         let explicit = urls_for_chrome(Vec::new(), &pins, false, true);
@@ -658,6 +751,10 @@ mod tests {
 fn detected_ram_bytes() -> u64 {
     #[cfg(windows)]
     if let Some(bytes) = crate::winicon::total_physical_bytes() {
+        return bytes;
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(bytes) = crate::linux::total_physical_bytes() {
         return bytes;
     }
     16 * 1024 * 1024 * 1024
