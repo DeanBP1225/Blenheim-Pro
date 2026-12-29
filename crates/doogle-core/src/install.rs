@@ -257,14 +257,14 @@ impl InstallerFile {
         }
     }
 
-    pub fn into_request(self, upgrading: bool) -> InstallRequest {
+    pub fn into_request(self, _upgrading: bool) -> InstallRequest {
         InstallRequest {
             root: self.install_dir,
             desktop_shortcut: self.desktop_shortcut,
             start_menu_shortcut: self.start_menu_shortcut,
             register_programs: self.register_default_apps,
             browsers: Vec::new(),
-            close_browsers: if upgrading { true } else { self.close_open_browsers },
+            close_browsers: self.close_open_browsers,
             reset_wizard: false,
             search_engine: self.search_engine,
             searxng_url: self.searxng_url,
@@ -692,9 +692,12 @@ mod tests {
         previous.github_repo = "dean-8gr2w/doogle-browser".into();
         previous.save(&dir.join("settings.json")).unwrap();
         let seeded = InstallerFile::from_settings(&crate::settings::Settings::load(&dir.join("settings.json")).unwrap(), Path::new(r"C:\Users\Dave\AppData\Local\DooglePro"));
-        let upgrade = seeded.into_request(true);
+        let upgrade = seeded.clone().into_request(true);
         assert!(upgrade.browsers.is_empty());
         assert!(upgrade.close_browsers);
+        let mut kept = seeded.clone();
+        kept.close_open_browsers = false;
+        assert!(!kept.into_request(true).close_browsers);
         assert_eq!(upgrade.search_engine, "startpage");
         assert_eq!(upgrade.password_default, "proton");
         assert_eq!(upgrade.github_repo, "dean-8gr2w/doogle-browser");

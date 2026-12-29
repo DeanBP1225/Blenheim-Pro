@@ -264,6 +264,7 @@ fn linux_uninstall(dirs: &doogle_core::linux::LinuxDirs) -> Result<String, Strin
         let _ = std::fs::remove_file(dirs.icon_path(size));
     }
     let _ = std::fs::remove_file(dirs.scalable_icon());
+    let _ = doogle_core::linux::remove_chromium_policy(dirs);
     if dirs.install_root().is_dir() {
         std::fs::remove_dir_all(dirs.install_root()).map_err(|err| err.to_string())?;
     }

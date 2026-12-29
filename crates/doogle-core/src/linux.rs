@@ -160,6 +160,52 @@ pub fn install_icons(dirs: &LinuxDirs, png_by_size: &[(u32, &[u8])], svg: &[u8])
     Ok(())
 }
 
+pub fn notify(summary: &str, body: &str) {
+    let icon = ICON_NAME;
+    let sent = std::process::Command::new("notify-send")
+        .args(["--app-name=Doogle Pro", "--icon", icon, summary, body])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if sent {
+        return;
+    }
+    let _ = std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.Notifications",
+            "--object-path",
+            "/org/freedesktop/Notifications",
+            "--method",
+            "org.freedesktop.Notifications.Notify",
+            "Doogle Pro",
+            "0",
+            icon,
+            summary,
+            body,
+            "[]",
+            "{}",
+            "8000",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+pub fn remove_chromium_policy(dirs: &LinuxDirs) -> Result<(), String> {
+    let path = dirs.chromium_policy_dir().join("doogle-pro.json");
+    if path.is_file() {
+        fs::remove_file(path).map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
 pub fn write_chromium_policies(dirs: &LinuxDirs, policy_json: &Path) -> Result<(), String> {
     if !policy_json.is_file() {
         return Ok(());
@@ -328,6 +374,19 @@ mod tests {
         fs::write(install.join(BINARY_NAME), b"new-linux").unwrap();
         restore_install(&install, &backup).unwrap();
         assert_eq!(fs::read(install.join(BINARY_NAME)).unwrap(), b"old-linux");
+    }
+
+    #[test]
+    fn uninstall_removes_only_the_doogle_policy_file() {
+        let root = crate::util::test_dir("linux-policy");
+        let dirs = dirs_at(&root);
+        let policy_dir = dirs.chromium_policy_dir();
+        fs::create_dir_all(&policy_dir).unwrap();
+        fs::write(policy_dir.join("doogle-pro.json"), b"{}").unwrap();
+        fs::write(policy_dir.join("other.json"), b"{}").unwrap();
+        remove_chromium_policy(&dirs).unwrap();
+        assert!(!policy_dir.join("doogle-pro.json").exists());
+        assert!(policy_dir.join("other.json").is_file());
     }
 
     #[cfg(target_os = "linux")]

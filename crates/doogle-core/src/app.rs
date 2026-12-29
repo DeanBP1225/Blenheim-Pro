@@ -141,6 +141,36 @@ fn launch(
     let server = thread::spawn(move || control::serve(listener, server_center, server_shutdown));
     append_log(&log_path, &launcher_banner(port));
 
+    let engine_fetcher = match CurlFetcher::detect() {
+        Ok(fetcher) => fetcher,
+        Err(err) => {
+            shutdown.store(true, Ordering::Relaxed);
+            let _ = server.join();
+            let _ = fs::remove_file(layout.runtime_path());
+            log_err(&log_path, &err);
+            notify_user("Doogle Pro could not start", &err);
+            return Err(err);
+        }
+    };
+    if engine::current_chrome(&layout.engine_root()).is_none() {
+        notify_user(
+            "Doogle Pro",
+            "Downloading Ungoogled Chromium. The browser opens when the engine is ready.",
+        );
+        append_log(&log_path, "downloading Ungoogled Chromium for the first launch");
+    }
+    let prepared = updates::prepare_engine(layout, &engine_fetcher, false, &|path| {
+        probe_chrome(path).map(|_| ())
+    });
+    if let Err(err) = prepared {
+        shutdown.store(true, Ordering::Relaxed);
+        let _ = server.join();
+        let _ = fs::remove_file(layout.runtime_path());
+        log_err(&log_path, &err);
+        notify_user("Doogle Pro could not start", &err);
+        return Err(err);
+    }
+
     let background_layout = layout.clone();
     let background_log = log_path.clone();
     thread::spawn(move || {
@@ -158,30 +188,16 @@ fn launch(
             background_settings.github_repo(),
             &fetcher,
         ) {
-            append_log(&background_log, &format!("GitHub release check skipped: {err}"));
+            if updates::github_release_has_no_platform_asset(&err) {
+                append_log(
+                    &background_log,
+                    "Doogle Pro is up to date. The latest GitHub release has no package for this platform.",
+                );
+            } else {
+                append_log(&background_log, &format!("GitHub release check skipped: {err}"));
+            }
         }
     });
-
-    let engine_fetcher = match CurlFetcher::detect() {
-        Ok(fetcher) => fetcher,
-        Err(err) => {
-            shutdown.store(true, Ordering::Relaxed);
-            let _ = server.join();
-            let _ = fs::remove_file(layout.runtime_path());
-            log_err(&log_path, &err);
-            return Err(err);
-        }
-    };
-    let prepared = updates::prepare_engine(layout, &engine_fetcher, false, &|path| {
-        probe_chrome(path).map(|_| ())
-    });
-    if let Err(err) = prepared {
-        shutdown.store(true, Ordering::Relaxed);
-        let _ = server.join();
-        let _ = fs::remove_file(layout.runtime_path());
-        log_err(&log_path, &err);
-        return Err(err);
-    }
     let launch_settings = center_settings(&center);
     let onboarding_complete = launch_settings.onboarding_complete;
     let mut urls = startup_urls(
@@ -211,6 +227,7 @@ fn launch(
             let _ = server.join();
             let _ = fs::remove_file(layout.runtime_path());
             log_err(&log_path, &err);
+            notify_user("Doogle Pro could not start", &err);
             return Err(err);
         }
     };
@@ -225,6 +242,7 @@ fn launch(
             let _ = server.join();
             let _ = fs::remove_file(layout.runtime_path());
             log_err(&log_path, &err);
+            notify_user("Doogle Pro could not start", &err);
             return Err(err);
         }
     };
@@ -318,7 +336,19 @@ fn open_secondary(layout: &Layout, cli: &Cli, port: u16) -> Result<i32, String> 
         urls.push(format!("http://127.0.0.1:{port}/"));
     }
     urls.extend(cli.urls.iter().cloned());
-    let plan = build_launch_plan(layout, &settings, &urls, cli.private, port)?;
+    let mut plan = build_launch_plan(layout, &settings, &urls, cli.private, port)?;
+    if !plan.args.iter().any(|arg| arg == "--new-window") {
+        let insert_at = plan
+            .args
+            .iter()
+            .position(|arg| !arg.starts_with('-'))
+            .unwrap_or(plan.args.len());
+        plan.args.insert(insert_at, "--new-window".into());
+    }
+    append_log(
+        &log_path,
+        &format!("secondary chrome argv: {}", plan.args.join(" ")),
+    );
     process::spawn_detached(&plan.chrome, &plan.args)?;
     append_log(
         &log_path,
@@ -334,7 +364,24 @@ pub fn secondary_launch_args(
     private: bool,
     port: u16,
 ) -> Result<Vec<String>, String> {
-    Ok(build_launch_plan(layout, settings, urls, private, port)?.args)
+    let mut args = build_launch_plan(layout, settings, urls, private, port)?.args;
+    if !args.iter().any(|arg| arg == "--new-window") {
+        let insert_at = args
+            .iter()
+            .position(|arg| !arg.starts_with('-'))
+            .unwrap_or(args.len());
+        args.insert(insert_at, "--new-window".into());
+    }
+    Ok(args)
+}
+
+fn notify_user(summary: &str, body: &str) {
+    #[cfg(target_os = "linux")]
+    crate::linux::notify(summary, body);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (summary, body);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -675,6 +722,7 @@ mod tests {
         assert!(secondary.iter().any(|arg| arg.starts_with("--user-data-dir=")));
         assert!(secondary.iter().any(|arg| arg.starts_with("--load-extension=")));
         assert!(secondary.iter().any(|arg| arg.contains("privacy-shield")));
+        assert!(secondary.iter().any(|arg| arg == "--new-window"));
         let first = urls_for_chrome(Vec::new(), &pins, true, false);
         assert!(first.iter().any(|url| url.contains("facebook.com")));
         let explicit = urls_for_chrome(Vec::new(), &pins, false, true);

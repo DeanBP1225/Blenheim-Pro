@@ -2,9 +2,10 @@
 //! the next launch, and roll back if the new browser binary does not start.
 
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
@@ -64,6 +65,69 @@ pub enum ApplyOutcome {
 
 pub fn state_path(engine_root: &Path) -> PathBuf {
     engine_root.join("state.json")
+}
+
+pub struct EngineGuard {
+    path: PathBuf,
+}
+
+impl Drop for EngineGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Serialize engine download, extract, and swap so two launcher threads cannot
+/// write the same archive or staging directory.
+pub fn lock_engine(engine_root: &Path) -> Result<EngineGuard, String> {
+    fs::create_dir_all(engine_root).map_err(|err| err.to_string())?;
+    let path = engine_root.join("engine.lock");
+    let started = Instant::now();
+    loop {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                let _ = writeln!(file, "{}", std::process::id());
+                return Ok(EngineGuard { path });
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                if lock_is_stale(&path) {
+                    let _ = fs::remove_file(&path);
+                    continue;
+                }
+                if started.elapsed() > Duration::from_secs(900) {
+                    return Err("timed out waiting for the engine update lock".into());
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+}
+
+fn lock_is_stale(path: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(path) else {
+        return true;
+    };
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        return true;
+    };
+    !pid_is_running(pid)
+}
+
+fn pid_is_running(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        true
+    }
 }
 
 pub fn load_state(engine_root: &Path) -> Result<EngineState, String> {

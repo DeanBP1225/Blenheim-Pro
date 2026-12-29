@@ -72,6 +72,7 @@ These Windows features have a Linux equivalent or a documented gap:
 - There is no AppImage of Doogle Pro itself. The portable tarball is the no-install option. An AppImage would fight the per-user updater and the `portable` data layout.
 - Linux Chromium reads managed policies from system directories that need root. Doogle Pro still writes the policy JSON and copies it to `~/.config/chromium/policies/managed/` when that folder can be created, and it always applies the same privacy flags and profile preferences as Windows.
 - Password import from another browser's built-in store is still a CSV export, same as Windows.
+- Window titles still end in `- Chromium`. The official Ungoogled Chromium Linux build bakes that product name into the binary, and there is no supported command-line flag that replaces only the suffix. `--window-name` would freeze the whole title. The desktop entry, dash icon, and `--class=DooglePro` still identify the app as Doogle Pro.
 
 ## Building
 
