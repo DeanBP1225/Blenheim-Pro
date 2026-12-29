@@ -527,8 +527,7 @@ pub fn update_report_json(report: &UpdateReport) -> Value {
             EngineCheck::Failed { detail } => json!({"state": "failed", "detail": detail}),
         },
         "app": match &report.app {
-            AppCheck::NotConfigured => json!({"state": "not_configured"}),
-            AppCheck::UpToDate => json!({"state": "up_to_date"}),
+            AppCheck::NotConfigured | AppCheck::UpToDate => json!({"state": "up_to_date"}),
             AppCheck::Available { version, staged, notes } => json!({"state": "available", "version": version, "staged": staged, "notes": notes}),
             AppCheck::ChannelMismatch { manifest_channel } => json!({"state": "channel_mismatch", "channel": manifest_channel}),
             AppCheck::Failed { detail } => json!({"state": "failed", "detail": detail}),

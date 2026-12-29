@@ -99,6 +99,7 @@ fn linux_install(
         }
         return Err(format!("the new Doogle Pro build did not start and was rolled back: {err}"));
     }
+    doogle_core::linux::drop_previous_install(&install_root);
     doogle_core::linux::install_icons(
         dirs,
         &doogle_core::linux::bundled_png_icons(),
@@ -265,6 +266,7 @@ fn linux_uninstall(dirs: &doogle_core::linux::LinuxDirs) -> Result<String, Strin
     }
     let _ = std::fs::remove_file(dirs.scalable_icon());
     let _ = doogle_core::linux::remove_chromium_policy(dirs);
+    doogle_core::linux::drop_previous_install(&dirs.install_root());
     if dirs.install_root().is_dir() {
         std::fs::remove_dir_all(dirs.install_root()).map_err(|err| err.to_string())?;
     }

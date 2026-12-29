@@ -394,8 +394,9 @@
       });
       const update = status.updates || {};
       const engineState = update.engine ? update.engine.state : "unknown";
-      const appState = update.app ? update.app.state : "unknown";
-      document.getElementById("update-summary").textContent = "Engine: " + engineState + ". Doogle Pro update: " + appState + ".";
+      const appState = update.app ? update.app.state : "up_to_date";
+      const appLabel = appState === "not_configured" || appState === "unknown" ? "up_to_date" : appState;
+      document.getElementById("update-summary").textContent = "Engine: " + engineState + ". Doogle Pro update: " + appLabel + ".";
       document.getElementById("repo").value = status.github_repo || "DeanBP1225/Doogle-Pro";
       document.getElementById("welcome-guard").checked = status.suppress_extension_welcome !== false;
       const active = (status.themes || []).find(function (theme) { return theme.id === status.theme; });

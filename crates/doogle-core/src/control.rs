@@ -436,7 +436,7 @@ impl ControlCenter {
             "app_update_manifest_url": self.settings.app_update_manifest_url,
             "updates": self.last_report.as_ref().map(updates::update_report_json).unwrap_or_else(|| json!({
                 "engine": {"state": if state.current_version.is_some() {"installed"} else {"missing"}},
-                "app": {"state": if self.settings.app_update_manifest_url.trim().is_empty() {"not_configured"} else {"unknown"}}
+                "app": {"state": self.cached_app_update_state()}
             })),
             "guide": extension_guide().iter().map(|step| json!({"title": step.title, "body": step.body})).collect::<Vec<_>>(),
             "shortcuts": shortcuts().iter().map(|item| json!({"keys": item.keys, "action": item.action})).collect::<Vec<_>>()
@@ -819,6 +819,14 @@ impl ControlCenter {
             .ok()
             .and_then(|value| value.get("update_available").and_then(Value::as_bool))
             .unwrap_or(false)
+    }
+
+    fn cached_app_update_state(&self) -> &'static str {
+        if self.cached_update_available() {
+            "available"
+        } else {
+            "up_to_date"
+        }
     }
 
     fn update_live(&self) -> Response {
@@ -1479,6 +1487,8 @@ mod tests {
         assert!(html.contains("Download and install update"));
         assert!(html.contains("It installs the next time Doogle Pro starts."));
         assert!(text.contains("1.0.8"));
+        assert!(!text.contains("not_configured"));
+        assert!(text.contains("up_to_date"));
         let welcome = center.handle(&request("GET", "/welcome", None, ""), true);
         let welcome_html = String::from_utf8(welcome.body).unwrap();
         assert!(welcome_html.contains("Pick your theme"));

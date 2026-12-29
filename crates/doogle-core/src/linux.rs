@@ -160,20 +160,53 @@ pub fn install_icons(dirs: &LinuxDirs, png_by_size: &[(u32, &[u8])], svg: &[u8])
     Ok(())
 }
 
+static LAST_NOTIFICATION_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub fn notify(summary: &str, body: &str) {
+    notify_with_timeout(summary, body, 8000);
+}
+
+pub fn notify_progress(summary: &str, body: &str) {
+    notify_with_timeout(summary, body, 120_000);
+}
+
+pub fn notify_ready() {
+    notify_with_timeout("Doogle Pro", "The browser is open.", 4000);
+}
+
+fn notify_with_timeout(summary: &str, body: &str, timeout_ms: i32) {
     let icon = ICON_NAME;
-    let sent = std::process::Command::new("notify-send")
-        .args(["--app-name=Doogle Pro", "--icon", icon, summary, body])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    if sent {
-        return;
+    let replace = LAST_NOTIFICATION_ID.load(std::sync::atomic::Ordering::Relaxed);
+    let timeout = timeout_ms.to_string();
+    let mut command = std::process::Command::new("notify-send");
+    command.args([
+        "--app-name=Doogle Pro",
+        "--icon",
+        icon,
+        "--print-id",
+        "--expire-time",
+        &timeout,
+    ]);
+    let replace_arg = format!("--replace-id={replace}");
+    if replace > 0 {
+        command.arg(&replace_arg);
     }
-    let _ = std::process::Command::new("gdbus")
+    let output = command
+        .args([summary, body])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    if let Ok(output) = output {
+        if output.status.success() {
+            if let Ok(id) = String::from_utf8_lossy(&output.stdout).trim().parse::<u32>() {
+                LAST_NOTIFICATION_ID.store(id, std::sync::atomic::Ordering::Relaxed);
+            }
+            return;
+        }
+    }
+    let replace_id = replace.to_string();
+    let expire = timeout_ms.to_string();
+    let output = std::process::Command::new("gdbus")
         .args([
             "call",
             "--session",
@@ -184,18 +217,32 @@ pub fn notify(summary: &str, body: &str) {
             "--method",
             "org.freedesktop.Notifications.Notify",
             "Doogle Pro",
-            "0",
+            &replace_id,
             icon,
             summary,
             body,
             "[]",
             "{}",
-            "8000",
+            &expire,
         ])
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status();
+        .output();
+    if let Ok(output) = output {
+        if let Some(id) = parse_gdbus_notification_id(&String::from_utf8_lossy(&output.stdout)) {
+            LAST_NOTIFICATION_ID.store(id, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+fn parse_gdbus_notification_id(text: &str) -> Option<u32> {
+    let rest = text.split("uint32").nth(1).unwrap_or(text);
+    let digits: String = rest
+        .chars()
+        .skip_while(|ch| !ch.is_ascii_digit())
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
 }
 
 pub fn remove_chromium_policy(dirs: &LinuxDirs) -> Result<(), String> {
@@ -240,8 +287,19 @@ pub fn remembered_linux_version(data_dir: &Path, install_dir: &Path) -> Option<S
     None
 }
 
+pub fn previous_install_path(install_root: &Path) -> PathBuf {
+    install_root.with_file_name("DooglePro.previous")
+}
+
+pub fn drop_previous_install(install_root: &Path) {
+    let backup = previous_install_path(install_root);
+    if backup.is_dir() {
+        let _ = fs::remove_dir_all(backup);
+    }
+}
+
 pub fn backup_install(install_root: &Path) -> Result<PathBuf, String> {
-    let backup = install_root.with_file_name("DooglePro.previous");
+    let backup = previous_install_path(install_root);
     if backup.exists() {
         fs::remove_dir_all(&backup).map_err(|err| err.to_string())?;
     }
@@ -374,6 +432,13 @@ mod tests {
         fs::write(install.join(BINARY_NAME), b"new-linux").unwrap();
         restore_install(&install, &backup).unwrap();
         assert_eq!(fs::read(install.join(BINARY_NAME)).unwrap(), b"old-linux");
+        drop_previous_install(&install);
+        assert!(!previous_install_path(&install).exists());
+    }
+
+    #[test]
+    fn gdbus_notification_ids_are_parsed() {
+        assert_eq!(parse_gdbus_notification_id("(uint32 42,)"), Some(42));
     }
 
     #[test]

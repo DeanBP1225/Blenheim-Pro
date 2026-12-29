@@ -153,7 +153,7 @@ fn launch(
         }
     };
     if engine::current_chrome(&layout.engine_root()).is_none() {
-        notify_user(
+        notify_progress(
             "Doogle Pro",
             "Downloading Ungoogled Chromium. The browser opens when the engine is ready.",
         );
@@ -253,6 +253,7 @@ fn launch(
         &format!("chrome argv: {}", plan.args.join(" ")),
     );
     append_log(&log_path, "browser process started");
+    notify_ready();
     #[cfg(windows)]
     {
         let stop = shutdown.clone();
@@ -382,6 +383,20 @@ fn notify_user(summary: &str, body: &str) {
     {
         let _ = (summary, body);
     }
+}
+
+fn notify_progress(summary: &str, body: &str) {
+    #[cfg(target_os = "linux")]
+    crate::linux::notify_progress(summary, body);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (summary, body);
+    }
+}
+
+fn notify_ready() {
+    #[cfg(target_os = "linux")]
+    crate::linux::notify_ready();
 }
 
 #[cfg(target_os = "linux")]
