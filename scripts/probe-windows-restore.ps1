@@ -7,7 +7,7 @@ function Get-ProbeChrome {
   $api = Invoke-RestMethod -Uri "https://api.github.com/repos/ungoogled-software/ungoogled-chromium-windows/releases/latest" -Headers @{ "User-Agent" = "BlenheimPro-probe" }
   $asset = $api.assets | Where-Object { $_.name -like "ungoogled-chromium_*_windows_x64.zip" -and $_.name -notlike "*installer*" } | Select-Object -First 1
   if (-not $asset) { throw "No Ungoogled Chromium Windows zip in the latest release." }
-  Write-Output "Downloading $($asset.name)"
+  Write-Host "Downloading $($asset.name)"
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
   $extract = Join-Path $env:TEMP "blenheim-chromium-probe"
   if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
@@ -18,7 +18,7 @@ function Get-ProbeChrome {
 }
 
 function Start-ProbeChrome([string]$chrome, [string]$profile) {
-  $args = @(
+  $chromeArgs = @(
     "--user-data-dir=$profile",
     "--no-first-run",
     "--no-default-browser-check",
@@ -26,7 +26,10 @@ function Start-ProbeChrome([string]$chrome, [string]$profile) {
     "--headless=new",
     "about:blank"
   )
-  return Start-Process -FilePath $chrome -ArgumentList $args -PassThru
+  if (-not (Test-Path -LiteralPath $chrome)) {
+    throw "Chromium path is not a file: $chrome"
+  }
+  return Start-Process -FilePath $chrome -ArgumentList $chromeArgs -PassThru
 }
 
 function Wait-ProfileWritten([string]$prefs, [int]$seconds) {
@@ -50,7 +53,7 @@ function Stop-ProbeChrome($proc) {
   Start-Sleep -Seconds 2
 }
 
-$chrome = Get-ProbeChrome
+$chrome = [string](Get-ProbeChrome | Select-Object -Last 1)
 $root = Join-Path $env:TEMP "blenheim-restore-probe"
 if (Test-Path $root) { Remove-Item -Recurse -Force $root }
 New-Item -ItemType Directory -Path $root | Out-Null
