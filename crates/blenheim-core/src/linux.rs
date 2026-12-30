@@ -310,6 +310,7 @@ pub fn write_chromium_policies(dirs: &LinuxDirs, policy_json: &Path) -> Result<(
     let dest_dir = dirs.chromium_policy_dir();
     fs::create_dir_all(&dest_dir).map_err(|err| err.to_string())?;
     fs::copy(policy_json, dest_dir.join("blenheim-pro.json")).map_err(|err| err.to_string())?;
+    let _ = fs::remove_file(dest_dir.join("doogle-pro.json"));
     Ok(())
 }
 

@@ -3,9 +3,10 @@
 //! Chromium stores `chrome.storage.local` under `Local Extension Settings/<id>`.
 //! After the Doogle Pro folder rename those ids changed, so uBlock Origin and
 //! Privacy Shield started empty while the old stores stayed on disk. This
-//! repair stamps fixed manifest keys, then moves the richest leftover store
-//! onto the final id. Secure Preferences is left untouched so Chromium's MAC
-//! check does not reset the profile.
+//! repair stamps fixed manifest keys, then moves the original pre-migration
+//! store onto the final id. Disk size is not used: a fresh 1.1.0 store can be
+//! larger than the original because of filter caches. Secure Preferences is
+//! left untouched so Chromium's MAC check does not reset the profile.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,17 +45,34 @@ pub fn repair_data_root(data_root: &Path) -> IdRepairReport {
     let mappings = planned_id_mappings(data_root);
     let profile = data_root.join("profile").join("Default");
     if profile.is_dir() {
-        for (from_ids, final_id) in &mappings {
-            if migrate_one_extension(&profile, from_ids, final_id, &mut report) {
-                report
-                    .moved
-                    .push((from_ids.first().cloned().unwrap_or_default(), final_id.clone()));
+        let original_still_present = mappings.iter().any(|(from_ids, final_id)| {
+            from_ids.first().is_some_and(|id| original_store_left(&profile, id, final_id))
+        });
+        if !original_id_repair_done(&profile) || original_still_present {
+            for (from_ids, final_id) in &mappings {
+                if migrate_one_extension(&profile, from_ids, final_id, &mut report) {
+                    report.moved.push((
+                        from_ids.first().cloned().unwrap_or_default(),
+                        final_id.clone(),
+                    ));
+                }
             }
+            remap_preferences_ids(&profile.join("Preferences"), &mappings, &mut report);
+            mark_original_id_repair_done(&profile);
         }
-        remap_preferences_ids(&profile.join("Preferences"), &mappings, &mut report);
         let _ = repair_crashed_exit_type(&profile.join("Preferences"));
     }
     report
+}
+
+fn original_store_left(profile: &Path, original_id: &str, final_id: &str) -> bool {
+    for store in STORE_DIRS {
+        let root = join_store(profile, store);
+        if root.join(original_id).exists() || backup_holds(&root, final_id, original_id) {
+            return true;
+        }
+    }
+    indexed_source_exists(&profile.join("IndexedDB"), original_id, final_id)
 }
 
 pub fn planned_id_mappings(data_root: &Path) -> Vec<(Vec<String>, String)> {
@@ -67,6 +85,7 @@ pub fn planned_id_mappings(data_root: &Path) -> Vec<(Vec<String>, String)> {
         let final_id = keyed_or_path_id(&dir, extkeys::UBLOCK_ORIGIN_KEY, windows);
         let mut from = Vec::new();
         push_path_ids(&mut from, &legacy, &current, &dir, windows);
+        prefer_legacy_ids(&mut from, &legacy, &dir, &current, windows);
         mappings.push((from, final_id));
     }
     push_simple_mapping(
@@ -159,7 +178,7 @@ fn push_simple_mapping(
         from.push(path_id(&legacy_theme, windows));
     }
     from.retain(|id| id != &final_id);
-    from.sort();
+    prefer_legacy_ids(&mut from, legacy, &current_dir, current, windows);
     from.dedup();
     if !from.is_empty() {
         mappings.push((from, final_id));
@@ -173,10 +192,30 @@ fn push_path_ids(
     current_dir: &Path,
     windows: bool,
 ) {
-    from.push(path_id(current_dir, windows));
+    // Original Doogle-era path id first. The 1.1.0 Blenheim path id comes second.
     if let Ok(relative) = current_dir.strip_prefix(current) {
         from.push(path_id(&legacy.join(relative), windows));
     }
+    from.push(path_id(current_dir, windows));
+}
+
+fn prefer_legacy_ids(
+    from: &mut Vec<String>,
+    legacy: &Path,
+    current_dir: &Path,
+    current: &Path,
+    windows: bool,
+) {
+    let mut ordered = Vec::new();
+    if let Ok(relative) = current_dir.strip_prefix(current) {
+        ordered.push(path_id(&legacy.join(relative), windows));
+    }
+    for id in from.drain(..) {
+        if !ordered.iter().any(|existing| existing == &id) {
+            ordered.push(id);
+        }
+    }
+    *from = ordered;
 }
 
 fn keyed_or_path_id(dir: &Path, key: &str, windows: bool) -> String {
@@ -216,6 +255,15 @@ fn migrate_one_extension(
     report: &mut IdRepairReport,
 ) -> bool {
     let mut moved = false;
+    let original_waiting = from_ids.first().is_some_and(|id| {
+        STORE_DIRS.iter().any(|store| {
+            join_store(profile, store).join(id).exists()
+        }) || profile
+            .join("IndexedDB")
+            .join("blenheim-id-backup")
+            .join(final_id)
+            .exists()
+    });
     for store in STORE_DIRS {
         let root = join_store(profile, store);
         if !root.is_dir() {
@@ -227,6 +275,10 @@ fn migrate_one_extension(
     }
     let indexed = profile.join("IndexedDB");
     if indexed.is_dir() {
+        if original_waiting {
+            restore_final_indexed_backup(&indexed, final_id);
+            moved = true;
+        }
         if adopt_indexed_db(&indexed, from_ids, final_id, report) {
             moved = true;
         }
@@ -248,18 +300,23 @@ fn adopt_richest_store(
     final_id: &str,
     report: &mut IdRepairReport,
 ) -> bool {
-    let mut best_id = final_id.to_string();
-    let mut best_size = store_size(&root.join(final_id));
+    // Prefer the original pre-migration id even when the later store is larger
+    // on disk. Also recover an original store that a previous repair parked in
+    // the backup folder.
+    let mut best_id = String::new();
     for id in from_ids {
-        let size = store_size(&root.join(id));
-        if size > best_size {
-            best_size = size;
+        if store_present(&root.join(id)) || backup_holds(root, final_id, id) {
             best_id = id.clone();
+            break;
         }
     }
-    if best_id == final_id || best_size == 0 {
+    if best_id.is_empty() {
         return false;
     }
+    if best_id == final_id {
+        return false;
+    }
+    restore_backup_if_needed(root, final_id, &best_id);
     let source = root.join(&best_id);
     let dest = root.join(final_id);
     if dest.exists() {
@@ -296,29 +353,51 @@ fn adopt_indexed_db(
     final_id: &str,
     report: &mut IdRepairReport,
 ) -> bool {
+    let original_les_waiting = from_ids.first().is_some_and(|id| {
+        indexed
+            .parent()
+            .map(|profile| {
+                profile
+                    .join("Local Extension Settings")
+                    .join(id)
+                    .exists()
+            })
+            .unwrap_or(false)
+    });
+    let Some(from_id) = from_ids
+        .iter()
+        .find(|id| indexed_source_exists(indexed, id, final_id))
+        .or_else(|| {
+            if original_les_waiting {
+                from_ids.first()
+            } else {
+                None
+            }
+        })
+    else {
+        return false;
+    };
+    restore_indexed_backup(indexed, final_id, from_id);
+    // A previous size-based repair may have parked the original IndexedDB
+    // under the final id inside the backup folder. Put that back when the
+    // original Local Extension Settings store is still the source of truth.
+    restore_final_indexed_backup(indexed, final_id);
     let Ok(entries) = fs::read_dir(indexed) else {
         return false;
     };
     let names: Vec<String> = entries
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .filter(|name| name.contains(from_id.as_str()))
         .collect();
     let mut moved = false;
     for name in names {
-        let Some(from_id) = from_ids.iter().find(|id| name.contains(id.as_str())) else {
-            continue;
-        };
         let new_name = name.replace(from_id, final_id);
         if new_name == name {
             continue;
         }
         let source = indexed.join(&name);
         let dest = indexed.join(&new_name);
-        let source_size = store_size(&source);
-        let dest_size = store_size(&dest);
-        if source_size <= dest_size {
-            continue;
-        }
         if dest.exists() {
             let backup = backup_dir(indexed, final_id);
             let _ = fs::create_dir_all(&backup);
@@ -335,6 +414,54 @@ fn adopt_indexed_db(
         }
     }
     moved
+}
+
+fn indexed_source_exists(indexed: &Path, source_id: &str, final_id: &str) -> bool {
+    if let Ok(entries) = fs::read_dir(indexed) {
+        if entries.flatten().any(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            name.contains(source_id) && name != "blenheim-id-backup"
+        }) {
+            return true;
+        }
+    }
+    indexed_backup_holds(&backup_dir(indexed, final_id), source_id)
+}
+
+fn restore_final_indexed_backup(indexed: &Path, final_id: &str) {
+    let backup = backup_dir(indexed, final_id);
+    let Ok(entries) = fs::read_dir(&backup) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.contains(final_id) {
+            continue;
+        }
+        let live = indexed.join(&name);
+        if live.exists() {
+            let parked = backup.join(format!("replaced-{name}"));
+            let _ = fs::rename(&live, &parked).or_else(|_| copy_tree(&live, &parked));
+            let _ = remove_tree(&live);
+        }
+        let _ = fs::rename(entry.path(), &live).or_else(|_| copy_tree(&entry.path(), &live));
+    }
+}
+
+fn restore_indexed_backup(indexed: &Path, final_id: &str, source_id: &str) {
+    let backup = backup_dir(indexed, final_id);
+    let Ok(entries) = fs::read_dir(&backup) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.contains(source_id) {
+            let dest = indexed.join(&name);
+            if !dest.exists() {
+                let _ = fs::rename(entry.path(), &dest).or_else(|_| copy_tree(&entry.path(), &dest));
+            }
+        }
+    }
 }
 
 fn remap_preferences_ids(
@@ -448,21 +575,55 @@ fn backup_dir(store_root: &Path, final_id: &str) -> PathBuf {
         .join(final_id)
 }
 
-fn store_size(path: &Path) -> u64 {
-    if path.is_file() {
-        return fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
-    }
-    if !path.is_dir() {
-        return 0;
-    }
-    let mut total = 0;
-    let Ok(entries) = fs::read_dir(path) else {
-        return 0;
+fn store_present(path: &Path) -> bool {
+    path.is_file() || path.is_dir()
+}
+
+fn backup_holds(root: &Path, final_id: &str, source_id: &str) -> bool {
+    let backup = backup_dir(root, final_id);
+    backup.join(source_id).exists()
+        || backup.join(final_id).exists() && store_looks_original(&backup.join(final_id), source_id)
+        || indexed_backup_holds(&backup, source_id)
+}
+
+fn store_looks_original(path: &Path, source_id: &str) -> bool {
+    path.to_string_lossy().contains(source_id)
+}
+
+fn indexed_backup_holds(backup: &Path, source_id: &str) -> bool {
+    let Ok(entries) = fs::read_dir(backup) else {
+        return false;
     };
-    for entry in entries.flatten() {
-        total += store_size(&entry.path());
+    entries.flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_string_lossy()
+            .contains(source_id)
+    })
+}
+
+fn restore_backup_if_needed(root: &Path, final_id: &str, source_id: &str) {
+    let live = root.join(source_id);
+    if live.exists() {
+        return;
     }
-    total
+    let backup = backup_dir(root, final_id);
+    let candidate = backup.join(source_id);
+    if candidate.exists() {
+        let _ = fs::rename(&candidate, &live).or_else(|_| copy_tree(&candidate, &live));
+    }
+}
+
+fn repair_marker(profile: &Path) -> PathBuf {
+    profile.join("blenheim-original-id-repair.done")
+}
+
+pub fn original_id_repair_done(profile: &Path) -> bool {
+    repair_marker(profile).is_file()
+}
+
+fn mark_original_id_repair_done(profile: &Path) {
+    let _ = fs::write(repair_marker(profile), b"1\n");
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
@@ -658,7 +819,7 @@ mod tests {
                 .join("Local Extension Settings")
                 .join(&interim_id)
                 .join("000003.log"),
-            "empty",
+            &"fresh-filter-cache-".repeat(40),
         );
         write(
             &current
@@ -745,5 +906,81 @@ mod tests {
         .unwrap();
         assert!(secure.contains("macs"), "Secure Preferences must stay untouched");
         assert!(!repair.moved.is_empty() || restored.contains("dean-original"));
+        assert!(original_id_repair_done(
+            &current.join("profile").join("Default")
+        ));
+        let again = repair_data_root(&current);
+        assert!(again.moved.is_empty(), "{again:?}");
+        let still = fs::read_to_string(
+            current
+                .join("profile")
+                .join("Default")
+                .join("Local Extension Settings")
+                .join(final_id)
+                .join("000003.log"),
+        )
+        .unwrap();
+        assert_eq!(still, "dean-original-ublock-store-with-counters");
+    }
+
+    #[test]
+    fn chain_1_0_8_to_1_1_0_to_next_prefers_original_store_over_larger_fresh_store() {
+        let dir = crate::util::test_dir("extmigrate-chain");
+        let roaming = dir.join("Roaming");
+        let current = roaming.join("BlenheimPro");
+        let ublock = seed_ublock(&current);
+        seed_shield(&current);
+        let legacy_path = roaming
+            .join("DooglePro")
+            .join("extensions")
+            .join("ublock-origin")
+            .join("uBlock0.chromium");
+        let old_id = chromium_id_for_path(&legacy_path.display().to_string(), windows());
+        let interim_id = chromium_id_for_path(&ublock.display().to_string(), windows());
+        let final_id = extkeys::UBLOCK_ORIGIN_ID;
+        let les = current
+            .join("profile")
+            .join("Default")
+            .join("Local Extension Settings");
+        write(&les.join(&old_id).join("000003.log"), "original-ehjek-counters");
+        write(
+            &les.join(&interim_id).join("000003.log"),
+            &"larger-fresh-npkg-store-".repeat(80),
+        );
+        // Simulate the bad 1.1.1 repair: stable id holds the larger fresh store,
+        // and the original IndexedDB was parked in the backup folder.
+        write(
+            &les.join(final_id).join("000003.log"),
+            &"larger-fresh-npkg-store-".repeat(80),
+        );
+        let indexed = current.join("profile").join("Default").join("IndexedDB");
+        write(
+            &indexed
+                .join(format!("chrome-extension_{final_id}_0.indexeddb.leveldb"))
+                .join("CURRENT"),
+            "fresh-idb",
+        );
+        write(
+            &indexed
+                .join("blenheim-id-backup")
+                .join(final_id)
+                .join(format!("chrome-extension_{final_id}_0.indexeddb.leveldb"))
+                .join("CURRENT"),
+            "original-idb",
+        );
+
+        let repair = repair_data_root(&current);
+        let restored = fs::read_to_string(les.join(final_id).join("000003.log")).unwrap();
+        assert_eq!(restored, "original-ehjek-counters", "{repair:?}");
+        assert_eq!(
+            fs::read_to_string(
+                indexed
+                    .join(format!("chrome-extension_{final_id}_0.indexeddb.leveldb"))
+                    .join("CURRENT")
+            )
+            .unwrap(),
+            "original-idb"
+        );
+        assert!(les.join("blenheim-id-backup").join(final_id).exists());
     }
 }

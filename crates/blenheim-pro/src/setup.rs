@@ -541,8 +541,10 @@ pub(crate) fn perform_install(
     if migration.migrated || !repair.moved.is_empty() || already_installed {
         notes.extend(migration.notes);
         notes.extend(repair.notes);
-        notes.push("Open Windows Default Apps and choose Blenheim Pro. Windows keeps the previous default until you click Set default.".to_string());
-        open_default_apps_settings();
+        if !blenheim_is_default_browser() {
+            notes.push("Open Windows Default Apps and choose Blenheim Pro. Windows keeps the previous default until you click Set default.".to_string());
+            open_default_apps_settings();
+        }
     }
     std::fs::create_dir_all(&data).map_err(|err| err.to_string())?;
     if !request.browsers.is_empty() {
@@ -720,12 +722,43 @@ fn cleanup_legacy_registration(exe: Option<&std::path::Path>) -> Result<(), Stri
 }
 
 #[cfg(windows)]
-fn open_default_apps_settings() {
-    // explorer.exe opens ms-settings URLs without cmd eating `%20`.
-    let mut command = std::process::Command::new("explorer.exe");
-    command.arg(blenheim_core::rebrand::DEFAULT_APPS_SETTINGS_URL);
+#[cfg(windows)]
+fn blenheim_is_default_browser() -> bool {
+    let mut command = std::process::Command::new("reg");
+    command.args([
+        "query",
+        r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+        "/v",
+        "ProgId",
+    ]);
     blenheim_core::process::hide_console_window(&mut command);
-    let _ = command.spawn();
+    command
+        .output()
+        .ok()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .to_ascii_lowercase()
+                .contains("blenheimhtml")
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn open_default_apps_settings() {
+    // `start` needs `%%20` so cmd does not eat the escape. explorer.exe is the fallback.
+    let mut command = std::process::Command::new("cmd");
+    command.args([
+        "/C",
+        "start",
+        "",
+        "ms-settings:defaultapps?registeredAppUser=Blenheim%%20Pro",
+    ]);
+    blenheim_core::process::hide_console_window(&mut command);
+    if command.spawn().is_err() {
+        let mut fallback = std::process::Command::new("explorer.exe");
+        fallback.arg(blenheim_core::rebrand::DEFAULT_APPS_SETTINGS_URL);
+        let _ = fallback.spawn();
+    }
 }
 
 #[cfg(windows)]

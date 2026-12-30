@@ -222,10 +222,8 @@ fn launch(
         port,
     );
     let launch_settings = center_settings(&center);
-    let profile_ready = layout
-        .profile_dir(&launch_settings.profile_directory)
-        .join("Preferences")
-        .is_file();
+    let profile_dir = layout.profile_dir(&launch_settings.profile_directory);
+    let profile_ready = profile_dir.join("Preferences").is_file() || session_files_exist(&profile_dir);
     urls = urls_for_chrome(
         urls,
         &launch_settings.permanent_pins,
@@ -466,6 +464,21 @@ pub fn startup_urls(
     Vec::new()
 }
 
+pub fn session_files_exist(profile_dir: &Path) -> bool {
+    let sessions = profile_dir.join("Sessions");
+    if sessions.is_dir() {
+        if let Ok(entries) = fs::read_dir(&sessions) {
+            if entries.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_string();
+                name.starts_with("Session_") || name.starts_with("Tabs_")
+            }) {
+                return true;
+            }
+        }
+    }
+    profile_dir.join("Current Session").is_file() || profile_dir.join("Last Session").is_file()
+}
+
 pub fn urls_for_chrome(
     mut urls: Vec<String>,
     pins: &[String],
@@ -605,10 +618,8 @@ pub fn build_launch_plan(
         restore_last_session: settings.restore_on_startup
             && !incognito
             && urls.is_empty()
-            && layout
-                .profile_dir(&profile)
-                .join("Preferences")
-                .is_file(),
+            && (layout.profile_dir(&profile).join("Preferences").is_file()
+                || session_files_exist(&layout.profile_dir(&profile))),
         extensions: &extensions,
         urls,
         incognito,

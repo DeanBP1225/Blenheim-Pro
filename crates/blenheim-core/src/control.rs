@@ -1490,7 +1490,7 @@ mod tests {
         assert!(html.contains("about-engine-note"));
         assert!(html.contains("Download and install update"));
         assert!(html.contains("It installs the next time Blenheim Pro starts."));
-        assert!(text.contains("1.1.2"));
+        assert!(text.contains("1.1.3"));
         assert!(!text.contains("not_configured"));
         assert!(text.contains("up_to_date"));
         let welcome = center.handle(&request("GET", "/welcome", None, ""), true);
@@ -1509,7 +1509,7 @@ mod tests {
         assert!(launcher_banner(47331).contains("DuckDuckGo"));
         assert!(!launcher_banner(47331).contains("Leave this window open"));
         assert!(launcher_banner(47331).contains("background"));
-        assert!(launcher_banner(47331).contains("1.1.2"));
+        assert!(launcher_banner(47331).contains("1.1.3"));
         assert!(host_is_loopback("127.0.0.1:47331"));
         assert!(!host_is_loopback("example.com"));
     }

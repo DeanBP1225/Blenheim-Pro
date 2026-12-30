@@ -310,6 +310,21 @@ pub fn migrate_linux_layout(data_home: &Path, config_home: &Path, home: &Path) -
         "Linux install folder",
     );
     rewrite_ini_if_present(&config_home.join(APP_DIR_NAME).join("installer.ini"));
+    let install = data_home.join(APP_DIR_NAME);
+    let legacy_svg = install.join("assets").join("doogle.svg");
+    let current_svg = install.join("assets").join("blenheim.svg");
+    if legacy_svg.is_file() {
+        if current_svg.is_file() {
+            let _ = fs::remove_file(&legacy_svg);
+        } else {
+            let _ = fs::rename(&legacy_svg, &current_svg);
+        }
+    }
+    let managed = config_home.join("chromium").join("policies").join("managed");
+    let old_policy = managed.join("doogle-pro.json");
+    if old_policy.is_file() {
+        let _ = fs::remove_file(&old_policy);
+    }
     let _ = fs::remove_file(data_home.join("applications").join("doogle-pro.desktop"));
     let _ = fs::remove_file(home.join("Desktop").join("doogle-pro.desktop"));
     let _ = fs::remove_file(home.join(".local").join("bin").join("doogle-pro"));
