@@ -22,9 +22,6 @@ jobs:
       - name: Test, build, and package the Windows zips
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1
-      - name: Confirm Chromium resets an outside startup preference
-        shell: pwsh
-        run: powershell -ExecutionPolicy Bypass -File scripts/probe-windows-restore.ps1
       - name: Read version
         id: version
         shell: pwsh
@@ -39,6 +36,9 @@ jobs:
             dist/BlenheimPro-${{ steps.version.outputs.version }}-Windows-Installer.zip
             dist/DooglePro-Installer-${{ steps.version.outputs.version }}-windows-x64.zip
             dist/SHA256SUMS-windows.txt
+      - name: Confirm Chromium resets an outside startup preference
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/probe-windows-restore.ps1
 
   linux:
     name: Linux release
