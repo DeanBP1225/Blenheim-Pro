@@ -729,7 +729,7 @@ mod tests {
         fetcher.texts.insert(
             settings.app_update_manifest_url.clone(),
             format!(
-                r#"{{"channel":"beta","version":"1.2.0","notes":"Beta fix","windows_x64":{{"url":"https://example.invalid/app.zip","sha256":"{app_sha}"}}}}"#
+                r#"{{"channel":"beta","version":"1.3.0","notes":"Beta fix","windows_x64":{{"url":"https://example.invalid/app.zip","sha256":"{app_sha}"}}}}"#
             ),
         );
         fetcher
@@ -742,7 +742,7 @@ mod tests {
                 staged,
                 ..
             } => {
-                assert_eq!(version, "1.2.0");
+                assert_eq!(version, "1.3.0");
                 assert!(staged);
             }
             other => panic!("unexpected {other:?}"),
@@ -762,7 +762,7 @@ mod tests {
         assert!(linux_script.contains("BlenheimPro"));
         assert!(!linux_script.contains("192.168."));
         let text = format_update_report(&available);
-        assert!(text.contains("staged") || text.contains("1.2.0"));
+        assert!(text.contains("staged") || text.contains("1.3.0"));
         assert!(!text.contains("Dean"));
         assert!(!text.to_ascii_lowercase().contains("manifest"));
     }
@@ -969,5 +969,38 @@ mod tests {
             .unwrap()
             .pending
             .is_none());
+    }
+
+    #[test]
+    fn updater_tries_the_blenheim_repo_and_falls_back_to_the_old_name() {
+        let current = format!(
+            r#"{{"tag_name":"v1.2.0","assets":[{{"name":"BlenheimPro-1.2.0-Linux-Installer.tar.gz","size":2,"browser_download_url":"https://example.invalid/linux.tar.gz"}},{{"name":"BlenheimPro-1.2.0-Windows-Installer.zip","size":2,"browser_download_url":"https://example.invalid/win.zip"}}]}}"#
+        );
+        let mut primary = ScriptedFetcher::default();
+        primary.texts.insert(
+            crate::releases::github_releases_api(crate::rebrand::GITHUB_REPO).unwrap(),
+            format!("[{current}]"),
+        );
+        primary.texts.insert(
+            crate::releases::github_latest_api(crate::rebrand::GITHUB_REPO).unwrap(),
+            current.clone(),
+        );
+        let found = load_setup_release(crate::rebrand::GITHUB_REPO, "1.1.3", &primary).unwrap();
+        assert_eq!(found.version, "1.2.0");
+
+        let mut fallback = ScriptedFetcher::default();
+        fallback.texts.insert(
+            crate::releases::github_releases_api(crate::rebrand::GITHUB_REPO_LEGACY).unwrap(),
+            format!("[{current}]"),
+        );
+        fallback.texts.insert(
+            crate::releases::github_latest_api(crate::rebrand::GITHUB_REPO_LEGACY).unwrap(),
+            current,
+        );
+        let legacy = load_setup_release(crate::rebrand::GITHUB_REPO_LEGACY, "1.1.3", &fallback).unwrap();
+        assert_eq!(legacy.version, "1.2.0");
+        let hits = fallback.hits.lock().unwrap().clone();
+        assert!(hits.iter().any(|hit| hit.contains("DeanBP1225/Blenheim-Pro")));
+        assert!(hits.iter().any(|hit| hit.contains("DeanBP1225/Doogle-Pro")));
     }
 }

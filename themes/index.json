@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "themes": [
+    {
+      "id": "forest-canopy",
+      "name": "Forest Canopy",
+      "description": "Deep forest green with pale leaf text.",
+      "manifest": "forest-canopy/manifest.json",
+      "sha256": "34cb5d20f30e8654ef0e7d4ec952d71a8fe412220f232c3ad65607e5d518f4ce"
+    },
+    {
+      "id": "ocean-slate",
+      "name": "Ocean Slate",
+      "description": "Slate blue chrome with a cool sea accent.",
+      "manifest": "ocean-slate/manifest.json",
+      "sha256": "be7a9f7b031df7849b49ecad76c5c6316ab257a5333d14dab71be0e261422042"
+    }
+  ]
+}

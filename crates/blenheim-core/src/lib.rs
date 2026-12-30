@@ -34,6 +34,7 @@ pub mod releases;
 pub mod search;
 pub mod settings;
 pub mod shield;
+pub mod theme_catalog;
 pub mod themes;
 pub mod updates;
 pub mod util;

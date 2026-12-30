@@ -167,6 +167,59 @@ pub fn apply_session_restore_preference(prefs: &mut Value, restore_on_startup: b
     }
 }
 
+/// Chromium holds a profile lock while the browser is open. Preferences must
+/// not be rewritten then, or a running session can overwrite the change.
+pub fn profile_browser_is_running(user_data_dir: &Path) -> bool {
+    user_data_dir.join("lockfile").exists()
+        || user_data_dir.join("SingletonLock").exists()
+        || user_data_dir.join("SingletonSocket").exists()
+        || user_data_dir.join("SingletonCookie").exists()
+}
+
+/// Windows Chromium protects `session.restore_on_startup` with a checksum in
+/// Secure Preferences. An outside write is reset on the next launch, and a
+/// recommended `RestoreOnStartup` policy is ignored unless the PC is
+/// domain-joined, Azure AD joined, or enrolled in Chrome Enterprise Core.
+/// Blenheim therefore leaves that preference alone on Windows and reopens tabs
+/// with `--restore-last-session`. Linux does not enforce the checksum, so the
+/// preference can still be written there.
+pub fn writes_session_restore_preference() -> bool {
+    !cfg!(windows)
+}
+
+pub fn windows_restore_explanation() -> &'static str {
+    "Blenheim reopens your tabs itself. To match Chromium Settings, open Settings, choose On startup, and pick Continue where you left off once."
+}
+
+/// Write `session.restore_on_startup` as a normal preference. `1` continues the
+/// last session. `5` opens the New Tab page. This is not an enterprise policy.
+/// On Windows this returns without writing, because Chromium resets the value.
+pub fn sync_session_restore_preference(
+    user_data_dir: &Path,
+    profile_directory: &str,
+    restore_on_startup: bool,
+) -> Result<bool, String> {
+    if !writes_session_restore_preference() {
+        return Ok(false);
+    }
+    if profile_browser_is_running(user_data_dir) {
+        return Ok(false);
+    }
+    let profile_dir = user_data_dir.join(profile_directory);
+    std::fs::create_dir_all(&profile_dir).map_err(|err| err.to_string())?;
+    let prefs_path = profile_dir.join("Preferences");
+    if !prefs_path.is_file() {
+        crate::util::write_json(
+            &user_data_dir.join("Initial Preferences"),
+            &initial_preferences(restore_on_startup),
+        )?;
+    }
+    let mut prefs = crate::util::read_json_or_empty(&prefs_path)?;
+    apply_session_restore_preference(&mut prefs, restore_on_startup);
+    crate::util::write_json(&prefs_path, &prefs)?;
+    Ok(true)
+}
+
 pub fn managed_policy(input: &LaunchInput<'_>) -> Value {
     json!({
         "HttpsOnlyMode": "force_balanced_enabled",
@@ -321,25 +374,28 @@ pub fn apply_profile_files(
         std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
     std::fs::create_dir_all(profile_dir).map_err(|err| err.to_string())?;
-    let prefs_path = profile_dir.join("Preferences");
-    let first_profile = !prefs_path.is_file();
-    if first_profile {
-        if let Some(user_data) = profile_dir.parent() {
+    let user_data = profile_dir.parent().unwrap_or(profile_dir);
+    if !profile_browser_is_running(user_data) {
+        let prefs_path = profile_dir.join("Preferences");
+        let first_profile = !prefs_path.is_file();
+        if first_profile && writes_session_restore_preference() {
             crate::util::write_json(
                 &user_data.join("Initial Preferences"),
                 &initial_preferences(input.restore_on_startup),
             )?;
         }
+        merge_json_file(&prefs_path, &preference_overlay(input))?;
+        let mut prefs = crate::util::read_json_or_empty(&prefs_path)?;
+        strip_tracked_preferences(&mut prefs);
+        if writes_session_restore_preference() {
+            apply_session_restore_preference(&mut prefs, input.restore_on_startup);
+        }
+        crate::util::write_json(&prefs_path, &prefs)?;
+        merge_json_file(
+            local_state,
+            &local_state_overlay(input.hardware_acceleration),
+        )?;
     }
-    merge_json_file(&prefs_path, &preference_overlay(input))?;
-    let mut prefs = crate::util::read_json_or_empty(&prefs_path)?;
-    strip_tracked_preferences(&mut prefs);
-    apply_session_restore_preference(&mut prefs, input.restore_on_startup);
-    crate::util::write_json(&prefs_path, &prefs)?;
-    merge_json_file(
-        local_state,
-        &local_state_overlay(input.hardware_acceleration),
-    )?;
     crate::util::write_json(policy_path, &managed_policy(input))?;
     let _ = ensure_show_home_button();
     Ok(())
@@ -516,7 +572,11 @@ mod tests {
         assert!(prefs.get("homepage").is_none());
         assert!(prefs.get("homepage_is_newtabpage").is_none());
         assert!(prefs.get("default_search_provider_data").is_none());
-        assert_eq!(prefs["session"]["restore_on_startup"], 1);
+        if writes_session_restore_preference() {
+            assert_eq!(prefs["session"]["restore_on_startup"], 1);
+        } else {
+            assert_eq!(prefs["session"]["restore_on_startup"], 4);
+        }
         assert_eq!(prefs["session"]["startup_urls"][0], "https://keep.example");
         let initial = dir.join("Initial Preferences");
         assert!(!initial.is_file(), "existing profiles keep their Preferences file");
@@ -529,16 +589,25 @@ mod tests {
             &input(&fresh),
         )
         .unwrap();
-        let initial_prefs: Value = serde_json::from_str(
-            &std::fs::read_to_string(fresh.join("Initial Preferences")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(initial_prefs["session"]["restore_on_startup"], 1);
+        if writes_session_restore_preference() {
+            let initial_prefs: Value = serde_json::from_str(
+                &std::fs::read_to_string(fresh.join("Initial Preferences")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(initial_prefs["session"]["restore_on_startup"], 1);
+        } else {
+            assert!(!fresh.join("Initial Preferences").is_file());
+        }
         let fresh_prefs: Value = serde_json::from_str(
             &std::fs::read_to_string(fresh_profile.join("Preferences")).unwrap(),
         )
         .unwrap();
-        assert_eq!(fresh_prefs["session"]["restore_on_startup"], 1);
+        if writes_session_restore_preference() {
+            assert_eq!(fresh_prefs["session"]["restore_on_startup"], 1);
+        } else {
+            assert!(fresh_prefs.get("session").is_none()
+                || fresh_prefs["session"].get("restore_on_startup").is_none());
+        }
         let policy = std::fs::read_to_string(fresh.join("policy.json")).unwrap();
         assert!(!policy.contains("RestoreOnStartup"));
         assert!(dir.join("policy.json").is_file());
@@ -549,5 +618,56 @@ mod tests {
             .unwrap()["hardware_acceleration_mode_enabled"],
             true
         );
+    }
+
+    #[test]
+    fn session_restore_preference_is_written_only_while_the_browser_is_closed() {
+        let dir = crate::util::test_dir("restore-closed");
+        let profile = dir.join("Default");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(
+            profile.join("Preferences"),
+            r#"{"session":{"restore_on_startup":5,"startup_urls":["https://keep.example"]},"pinned_tabs":[{"url":"https://pin.example"}]}"#,
+        )
+        .unwrap();
+        let wrote = sync_session_restore_preference(&dir, "Default", true).unwrap();
+        let prefs: Value =
+            serde_json::from_str(&std::fs::read_to_string(profile.join("Preferences")).unwrap())
+                .unwrap();
+        if writes_session_restore_preference() {
+            assert!(wrote);
+            assert_eq!(prefs["session"]["restore_on_startup"], 1);
+        } else {
+            assert!(!wrote);
+            assert_eq!(prefs["session"]["restore_on_startup"], 5);
+        }
+        assert_eq!(prefs["pinned_tabs"][0]["url"], "https://pin.example");
+        std::fs::write(dir.join("lockfile"), b"held").unwrap();
+        std::fs::write(
+            profile.join("Preferences"),
+            r#"{"session":{"restore_on_startup":5}}"#,
+        )
+        .unwrap();
+        assert!(!sync_session_restore_preference(&dir, "Default", true).unwrap());
+        let locked: Value =
+            serde_json::from_str(&std::fs::read_to_string(profile.join("Preferences")).unwrap())
+                .unwrap();
+        assert_eq!(locked["session"]["restore_on_startup"], 5);
+        std::fs::remove_file(dir.join("lockfile")).unwrap();
+        let turned_off = sync_session_restore_preference(&dir, "Default", false).unwrap();
+        let off: Value =
+            serde_json::from_str(&std::fs::read_to_string(profile.join("Preferences")).unwrap())
+                .unwrap();
+        if writes_session_restore_preference() {
+            assert!(turned_off);
+        } else {
+            assert!(!turned_off);
+        }
+        assert_eq!(off["session"]["restore_on_startup"], 5);
+        assert!(windows_restore_explanation().contains("reopens your tabs itself"));
+        assert!(windows_restore_explanation().contains("Continue where you left off"));
+        let policy = managed_policy(&input(&dir));
+        assert!(policy.get("RestoreOnStartup").is_none());
+        assert!(!policy.to_string().contains("RestoreOnStartup"));
     }
 }

@@ -19,6 +19,37 @@ fn main() {
     }
 }
 
+fn setup_flag_exit(command: &blenheim_core::install::SetupCommand) -> Option<i32> {
+    match &command.action {
+        blenheim_core::install::SetupAction::Version => {
+            attach_parent_console();
+            println!("Blenheim Pro Setup {}", blenheim_core::VERSION);
+            Some(0)
+        }
+        blenheim_core::install::SetupAction::Help => {
+            attach_parent_console();
+            print!("{}", blenheim_core::install::setup_help_text());
+            Some(0)
+        }
+        blenheim_core::install::SetupAction::Unknown(flag) => {
+            attach_parent_console();
+            eprintln!("Blenheim Pro Setup: unknown flag {flag}");
+            eprint!("{}", blenheim_core::install::setup_help_text());
+            Some(2)
+        }
+        blenheim_core::install::SetupAction::Run => None,
+    }
+}
+
+fn attach_parent_console() {
+    #[cfg(windows)]
+    unsafe {
+        let _ = windows::Win32::System::Console::AttachConsole(
+            windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        );
+    }
+}
+
 fn real_main() -> i32 {
     #[cfg(windows)]
     {
@@ -39,6 +70,9 @@ fn real_main() -> i32 {
 fn linux_main() -> i32 {
     let args: Vec<String> = std::env::args().collect();
     let command = blenheim_core::install::parse_setup_command(&args);
+    if let Some(code) = setup_flag_exit(&command) {
+        return code;
+    }
     match linux_setup(&command) {
         Ok(message) => {
             if !command.silent {
@@ -190,6 +224,11 @@ fn linux_install(
     let previous = blenheim_core::linux::remembered_linux_version(&data, &install_root);
     blenheim_core::install::apply_quick_settings(&mut settings, &request);
     settings.save(&data.join("settings.json"))?;
+    let _ = blenheim_core::privacy::sync_session_restore_preference(
+        &data.join("profile"),
+        &settings.profile_directory,
+        settings.restore_on_startup,
+    );
     let record = blenheim_core::install::InstallerFile::from_request(&request, blenheim_core::VERSION);
     record.save(&dirs.installer_ini())?;
     let banner = previous
@@ -297,6 +336,9 @@ fn linux_uninstall(dirs: &blenheim_core::linux::LinuxDirs) -> Result<String, Str
 fn windows_main() -> i32 {
     let args: Vec<String> = std::env::args().collect();
     let command = blenheim_core::install::parse_setup_command(&args);
+    if let Some(code) = setup_flag_exit(&command) {
+        return code;
+    }
     if command.uninstall {
         return if command.silent {
             match uninstall() {
@@ -565,6 +607,11 @@ pub(crate) fn perform_install(
     let mut settings = blenheim_core::settings::Settings::load(&settings_path).unwrap_or_default();
     blenheim_core::install::apply_quick_settings(&mut settings, &request);
     settings.save(&settings_path)?;
+    let _ = blenheim_core::privacy::sync_session_restore_preference(
+        &data.join("profile"),
+        &settings.profile_directory,
+        settings.restore_on_startup,
+    );
     let record = blenheim_core::install::InstallerFile::from_request(&request, blenheim_core::VERSION);
     record.save(&data.join("installer.ini"))?;
     progress(100, "Finished");

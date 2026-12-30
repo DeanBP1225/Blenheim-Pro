@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "Ocean Slate",
+  "version": "1.0.0",
+  "description": "Slate blue chrome with a cool sea accent.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApbqy5DcnvNDqARZxAbx9250WtLdQaqkJQCmIwDeHXv0cELh0FI7MH0SWd0KO5SAM593GsJw2sdOZbPOXlQOwDAUrud5TJtadYEMKPDAAyfzmYWL4rW8dL8+Im1B/HrlbxrmbhhQkcKFKE6SAkgcB8MLmTmB3mw2aOMUtom+9vFL5DXNfU50x1pNQnljqdKwnRTRffqiYpmtKV0ZvEuHTFUXs40wNi5l+PupJ6VkBbU0qMQGqdNNFngZDJRCs/yQLmNFAIfaWa0lq3Heqm9l2TSkDGaWoe2+Z6KGJeYi7GDCFv4KqA/UJEYxpldFFoo5RIMJcPNeZ98QhTtSrL2RXWwIDAQAB",
+  "theme": {
+    "colors": {
+      "frame": [
+        30,
+        48,
+        64
+      ],
+      "frame_inactive": [
+        36,
+        56,
+        74
+      ],
+      "toolbar": [
+        40,
+        60,
+        78
+      ],
+      "tab_text": [
+        232,
+        242,
+        248
+      ],
+      "tab_background_text": [
+        186,
+        214,
+        228
+      ],
+      "bookmark_text": [
+        210,
+        230,
+        240
+      ],
+      "ntp_background": [
+        22,
+        38,
+        52
+      ],
+      "ntp_text": [
+        232,
+        242,
+        248
+      ],
+      "button_background": [
+        64,
+        148,
+        184
+      ],
+      "omnibox_background": [
+        28,
+        46,
+        62
+      ],
+      "omnibox_text": [
+        232,
+        242,
+        248
+      ],
+      "toolbar_button_icon": [
+        232,
+        242,
+        248
+      ]
+    },
+    "properties": {
+      "ntp_background_alignment": "center",
+      "ntp_background_repeat": "no-repeat"
+    }
+  }
+}

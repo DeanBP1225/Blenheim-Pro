@@ -74,6 +74,13 @@ fn run_inner() -> Result<i32, String> {
     layout.ensure()?;
     let _ = updates::record_app_version(&layout.version_path(), VERSION, CHANNEL);
     let settings = Settings::load(&layout.settings_path())?;
+    if let Ok(text) = fs::read_to_string(layout.settings_path()) {
+        if text.contains(crate::rebrand::GITHUB_REPO_LEGACY)
+            && settings.github_repo == crate::rebrand::GITHUB_REPO
+        {
+            let _ = settings.save(&layout.settings_path());
+        }
+    }
     let fetcher = CurlFetcher::detect()?;
 
     match cli.action {
@@ -311,8 +318,8 @@ fn center_settings(center: &Arc<Mutex<ControlCenter>>) -> Settings {
 #[cfg(windows)]
 fn register_theme_extensions(layout: &Layout) {
     use std::process::Command;
-    for theme in themes::builtin_themes() {
-        let dir = layout.themes_root().join(theme.id);
+    for theme in themes::available_themes(&layout.themes_root()) {
+        let dir = layout.themes_root().join(&theme.id);
         let entry = crate::extid::external_extension(&dir.display().to_string(), "1.0.0", true);
         for command_line in crate::extid::registry_add_commands(&entry) {
             if command_line.is_empty() {
@@ -508,11 +515,10 @@ pub fn extension_dirs(layout: &Layout, settings: &Settings) -> Vec<String> {
     if switcher.join("manifest.json").is_file() {
         dirs.push(switcher.display().to_string());
     }
-    if let Some(id) = themes::parse_theme_id(&settings.theme) {
-        let dir = layout.themes_root().join(themes::theme_by_id(id).id);
-        if dir.join("manifest.json").is_file() {
-            dirs.push(dir.display().to_string());
-        }
+    let theme = themes::resolve_theme(&layout.themes_root(), &settings.theme);
+    let dir = layout.themes_root().join(&theme.id);
+    if dir.join("manifest.json").is_file() {
+        dirs.push(dir.display().to_string());
     }
     if settings.ublock_enabled {
         if let Some(dir) = installed_ublock_dir(&layout.extensions_root()) {
@@ -779,7 +785,11 @@ mod tests {
         assert!(plan.args.iter().all(|arg| !arg.contains("facebook.com")));
         assert!(plan.args.iter().any(|arg| arg == "--restore-last-session"));
         let prefs = fs::read_to_string(layout.profile_dir("Default").join("Preferences")).unwrap();
-        assert!(prefs.contains("\"restore_on_startup\": 1"));
+        if crate::privacy::writes_session_restore_preference() {
+            assert!(prefs.contains("\"restore_on_startup\": 1"));
+        } else {
+            assert!(!prefs.contains("restore_on_startup"));
+        }
         let secondary = secondary_launch_args(&layout, &settings, &[], false, 47331).unwrap();
         assert!(secondary.iter().any(|arg| arg.starts_with("--user-data-dir=")));
         assert!(secondary.iter().any(|arg| arg.starts_with("--load-extension=")));

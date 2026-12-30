@@ -22,7 +22,7 @@ use crate::paths::{resolve_download_dir, Layout};
 use crate::migrate;
 use crate::search::{self, ProbeCache, SearchEngine};
 use crate::settings::{sanitize_profile_name, Settings};
-use crate::themes::{self, builtin_themes};
+use crate::themes;
 use crate::updates::{self, UpdateReport};
 use crate::{CHANNEL, VERSION};
 
@@ -266,7 +266,7 @@ impl ControlCenter {
                 "ok": true,
                 "app": {"version": VERSION, "channel": CHANNEL},
                 "engine": {"current": state.current_version, "label": crate::engine::chromium_label(state.current_version.as_deref())},
-                "releases": "https://github.com/DeanBP1225/Doogle-Pro/releases"
+                "releases": "https://github.com/DeanBP1225/Blenheim-Pro/releases"
             }));
             response.extra.push(("Access-Control-Allow-Origin".into(), "*".into()));
             return response;
@@ -308,6 +308,8 @@ impl ControlCenter {
             ("GET", "/api/status") => Response::json(200, self.status_value()),
             ("POST", "/api/settings") => self.post_settings(request),
             ("POST", "/api/theme") => self.post_theme(request),
+            ("GET", "/api/themes/catalog") => self.get_theme_catalog(),
+            ("POST", "/api/themes/install") => self.post_theme_install(request),
             ("POST", "/api/onboarding/complete") => self.post_onboarding_complete(),
             ("POST", "/api/import") => self.post_import(request),
             ("GET", "/api/privacy/allowlist") => self.allowlist_response(),
@@ -418,7 +420,10 @@ impl ControlCenter {
             "permanent_pins": crate::shield::permanent_pin_startup_urls(&self.settings.permanent_pins),
             "toolbar_note": self.toolbar_note,
             "toolbar_explanation": themes::toolbar_theme_explanation(),
-            "themes": builtin_themes().iter().map(themes::theme_live_json).collect::<Vec<_>>(),
+            "themes": themes::available_themes(&self.layout.themes_root())
+                .iter()
+                .map(themes::installed_theme_live_json)
+                .collect::<Vec<_>>(),
             "downloads": {
                 "configured": self.settings.download_dir,
                 "effective": download.display().to_string(),
@@ -430,6 +435,11 @@ impl ControlCenter {
             },
             "clear_feed": self.settings.clear_feed,
             "restore_on_startup": self.settings.restore_on_startup,
+            "restore_note": if cfg!(windows) {
+                crate::privacy::windows_restore_explanation()
+            } else {
+                ""
+            },
             "hardware_acceleration": self.settings.hardware_acceleration,
             "bookmark_bar": self.settings.show_bookmark_bar,
             "profile": self.settings.profile_directory,
@@ -536,30 +546,88 @@ impl ControlCenter {
             Err(err) => return Response::json(400, json!({"ok": false, "error": err})),
         };
         let id = body.get("id").and_then(Value::as_str).unwrap_or("");
-        if themes::parse_theme_id(id).is_none() {
-            return Response::json(400, json!({"ok": false, "error": "unknown theme"}));
-        }
-        self.settings.theme = id.to_string();
-        self.toolbar_note.clear();
         if let Err(err) = themes::install_builtin_themes(&self.layout.themes_root()) {
             return Response::json(500, json!({"ok": false, "error": err}));
         }
+        if !themes::theme_is_selectable(&self.layout.themes_root(), id) {
+            return Response::json(400, json!({"ok": false, "error": "unknown theme"}));
+        }
+        self.settings.theme = if id == "doogle-midnight" {
+            "blenheim-midnight".into()
+        } else {
+            id.to_string()
+        };
+        self.toolbar_note.clear();
         if let Err(err) = self.settings.save(&self.layout.settings_path()) {
             return Response::json(500, json!({"ok": false, "error": err}));
         }
-        let theme = themes::theme_by_id(themes::parse_theme_id(id).expect("checked"));
-        let mut body = themes::theme_live_json(theme);
+        let theme = themes::resolve_theme(&self.layout.themes_root(), &self.settings.theme);
+        let mut body = themes::installed_theme_live_json(&theme);
         body["ok"] = json!(true);
         body["live"] = json!(true);
         body["toolbar_explanation"] = json!(themes::toolbar_theme_explanation());
         Response::json(200, body)
     }
 
+    fn get_theme_catalog(&mut self) -> Response {
+        match crate::theme_catalog::fetch_catalog(self.settings.github_repo(), self.fetcher.as_ref()) {
+            Ok(themes) => Response::json(
+                200,
+                json!({
+                    "ok": true,
+                    "themes": crate::theme_catalog::catalog_json(&themes, &self.layout.themes_root())
+                }),
+            ),
+            Err(err) => {
+                crate::util::append_log(&self.layout.log_path(), &format!("theme catalog: {err}"));
+                Response::json(
+                    503,
+                    json!({"ok": false, "error": crate::theme_catalog::catalog_user_message()}),
+                )
+            }
+        }
+    }
+
+    fn post_theme_install(&mut self, request: &Request) -> Response {
+        let body = match json_body(request) {
+            Ok(body) => body,
+            Err(err) => return Response::json(400, json!({"ok": false, "error": err})),
+        };
+        let id = body.get("id").and_then(Value::as_str).unwrap_or("");
+        match crate::theme_catalog::install_catalog_theme(
+            self.settings.github_repo(),
+            id,
+            &self.layout.themes_root(),
+            self.fetcher.as_ref(),
+        ) {
+            Ok(theme) => {
+                let _ = crate::extkeys::stamp_bundled_keys(&self.layout.root);
+                Response::json(
+                    200,
+                    json!({
+                        "ok": true,
+                        "id": theme.id,
+                        "name": theme.name,
+                        "message": format!("{} is installed. Click it to use it.", theme.name)
+                    }),
+                )
+            }
+            Err(err) => {
+                crate::util::append_log(
+                    &self.layout.log_path(),
+                    &format!("theme catalog install: {err}"),
+                );
+                Response::json(
+                    503,
+                    json!({"ok": false, "error": crate::theme_catalog::catalog_user_message()}),
+                )
+            }
+        }
+    }
+
     fn theme_live_response(&self) -> Response {
-        let theme = themes::parse_theme_id(&self.settings.theme)
-            .map(themes::theme_by_id)
-            .unwrap_or_else(|| themes::theme_by_id(themes::ThemeId::BobHudDark));
-        let mut body = themes::theme_live_json(theme);
+        let theme = themes::resolve_theme(&self.layout.themes_root(), &self.settings.theme);
+        let mut body = themes::installed_theme_live_json(&theme);
         body["ok"] = json!(true);
         body["toolbar_note"] = json!(self.toolbar_note);
         body["explanation"] = json!(themes::toolbar_theme_explanation());
@@ -1475,6 +1543,8 @@ mod tests {
         assert!(text.contains("BOB HUD Dark"));
         assert!(text.contains("Blenheim Midnight"));
         assert!(text.contains("Clean Light"));
+        assert!(text.contains("Rich Purple"));
+        assert!(text.contains("Blenheim Chestnut"));
         assert!(text.contains("duckduckgo"));
         let page = center.handle(&request("GET", "/", None, ""), true);
         let html = String::from_utf8(page.body).unwrap();
@@ -1489,8 +1559,11 @@ mod tests {
         assert!(html.contains("No Google services"));
         assert!(html.contains("about-engine-note"));
         assert!(html.contains("Download and install update"));
+        assert!(html.contains("Get more themes"));
+        assert!(html.contains("DeanBP1225/Blenheim-Pro"));
+        assert!(!html.contains("DeanBP1225/Doogle-Pro"));
         assert!(html.contains("It installs the next time Blenheim Pro starts."));
-        assert!(text.contains("1.1.3"));
+        assert!(text.contains("1.2.1"));
         assert!(!text.contains("not_configured"));
         assert!(text.contains("up_to_date"));
         let welcome = center.handle(&request("GET", "/welcome", None, ""), true);
@@ -1509,7 +1582,7 @@ mod tests {
         assert!(launcher_banner(47331).contains("DuckDuckGo"));
         assert!(!launcher_banner(47331).contains("Leave this window open"));
         assert!(launcher_banner(47331).contains("background"));
-        assert!(launcher_banner(47331).contains("1.1.3"));
+        assert!(launcher_banner(47331).contains("1.2.1"));
         assert!(host_is_loopback("127.0.0.1:47331"));
         assert!(!host_is_loopback("example.com"));
     }

@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "Forest Canopy",
+  "version": "1.0.0",
+  "description": "Deep forest green with pale leaf text.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjopqAIreiV1o40an706ueSzzolXcbY2yPyYyWQGQGBItC3iIOC2/Aj64nzjz6H29dNoXh/Jm2zpz2S5B1Z6afz9NxNWdoSaRf18ikh1NQ3Hua27irvP7G+Ura9L+c1sUOHWoVrUu4zkVWsuIIzLfZcbrblX4/fPRRBdAUvfcN9hYqlBWaV/7J0+vmlHXee/x+YLIXqNi9IHkz3oBRGUnlajZDFZb8vaRgT0FW8bIGyzm396NhFoSQlLkL+MS0HgA95mp45gB830OxiKFGzQ6C+WioBg5SoEJ9QJ5rHFMjhRJyeXjpV/WoRqCrONA8+pz8pRl/ymzilQEWnrT/WaqPQIDAQAB",
+  "theme": {
+    "colors": {
+      "frame": [
+        16,
+        40,
+        28
+      ],
+      "frame_inactive": [
+        20,
+        48,
+        34
+      ],
+      "toolbar": [
+        22,
+        52,
+        36
+      ],
+      "tab_text": [
+        232,
+        248,
+        236
+      ],
+      "tab_background_text": [
+        186,
+        224,
+        196
+      ],
+      "bookmark_text": [
+        210,
+        236,
+        216
+      ],
+      "ntp_background": [
+        12,
+        32,
+        22
+      ],
+      "ntp_text": [
+        232,
+        248,
+        236
+      ],
+      "button_background": [
+        72,
+        160,
+        104
+      ],
+      "omnibox_background": [
+        18,
+        44,
+        30
+      ],
+      "omnibox_text": [
+        232,
+        248,
+        236
+      ],
+      "toolbar_button_icon": [
+        232,
+        248,
+        236
+      ]
+    },
+    "properties": {
+      "ntp_background_alignment": "center",
+      "ntp_background_repeat": "no-repeat"
+    }
+  }
+}

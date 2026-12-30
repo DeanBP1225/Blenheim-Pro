@@ -701,6 +701,7 @@ mod tests {
                 .version,
             "1.0.3-rc1"
         );
+        assert!(github_releases_api("DeanBP1225/Blenheim-Pro").unwrap().contains("/releases?per_page=20"));
         assert!(github_releases_api("DeanBP1225/Doogle-Pro").unwrap().contains("/releases?per_page=20"));
         let mixed = r#"{
           "tag_name": "v1.1.0",
