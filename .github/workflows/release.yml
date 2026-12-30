@@ -63,42 +63,48 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --workspace
-      - name: Build Doogle Pro and the setup wizard
+      - name: Build Blenheim Pro and the setup wizard
         shell: pwsh
         run: |
-          cargo build --release -p doogle-pro --bin DooglePro
-          $payload = Join-Path (Get-Location) "target\release\DooglePro.exe"
-          if (-not (Test-Path $payload)) { throw "DooglePro.exe was not built" }
-          $env:DOOGLE_PRO_PAYLOAD = $payload
-          cargo build --release -p doogle-pro --bin DoogleProSetup
-          $setup = Join-Path (Get-Location) "target\release\DoogleProSetup.exe"
-          if (-not (Test-Path $setup)) { throw "DoogleProSetup.exe was not built" }
+          cargo build --release -p blenheim-pro --bin BlenheimPro
+          $payload = Join-Path (Get-Location) "target\release\BlenheimPro.exe"
+          if (-not (Test-Path $payload)) { throw "BlenheimPro.exe was not built" }
+          $env:BLENHEIM_PRO_PAYLOAD = $payload
+          cargo build --release -p blenheim-pro --bin BlenheimProSetup
+          $setup = Join-Path (Get-Location) "target\release\BlenheimProSetup.exe"
+          if (-not (Test-Path $setup)) { throw "BlenheimProSetup.exe was not built" }
           if ((Get-Item $setup).Length -le (Get-Item $payload).Length) {
-            throw "DoogleProSetup.exe does not contain the DooglePro.exe payload"
+            throw "BlenheimProSetup.exe does not contain the BlenheimPro.exe payload"
           }
       - name: Package the Windows zips
         shell: pwsh
         run: |
           $version = "${{ needs.version.outputs.version }}"
           New-Item -ItemType Directory -Path dist | Out-Null
-          $portableStage = Join-Path dist "DooglePro"
+          $portableStage = Join-Path dist "BlenheimPro"
           New-Item -ItemType Directory -Path $portableStage, (Join-Path $portableStage "assets"), (Join-Path $portableStage "scripts") | Out-Null
-          Copy-Item target\release\DooglePro.exe $portableStage
+          Copy-Item target\release\BlenheimPro.exe $portableStage
           Copy-Item README.md, LICENSE $portableStage
-          Copy-Item assets\doogle.svg (Join-Path $portableStage "assets\doogle.svg")
+          Copy-Item assets\blenheim.svg (Join-Path $portableStage "assets\blenheim.svg")
           Copy-Item assets\icons (Join-Path $portableStage "assets\icons") -Recurse
           Copy-Item scripts\install-policies.ps1 (Join-Path $portableStage "scripts\install-policies.ps1")
           New-Item -ItemType File -Path (Join-Path $portableStage "portable") | Out-Null
-          $portable = Join-Path dist "DooglePro-Portable-$version-windows-x64.zip"
-          $setup = Join-Path dist "DooglePro-Installer-$version-windows-x64.zip"
+          $portable = Join-Path dist "BlenheimPro-$version-Windows-Portable.zip"
+          $setup = Join-Path dist "BlenheimPro-$version-Windows-Installer.zip"
+          $compat = Join-Path dist "DooglePro-Installer-$version-windows-x64.zip"
           Compress-Archive -Path $portableStage -DestinationPath $portable
-          Compress-Archive -Path target\release\DoogleProSetup.exe -DestinationPath $setup
+          Compress-Archive -Path target\release\BlenheimProSetup.exe -DestinationPath $setup
+          $compatStage = Join-Path dist "DoogleProSetup-compat"
+          New-Item -ItemType Directory -Path $compatStage | Out-Null
+          Copy-Item target\release\BlenheimProSetup.exe (Join-Path $compatStage "DoogleProSetup.exe")
+          Compress-Archive -Path (Join-Path $compatStage "DoogleProSetup.exe") -DestinationPath $compat
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: |
+            dist/BlenheimPro-*-Windows-Installer.zip
+            dist/BlenheimPro-*-Windows-Portable.zip
             dist/DooglePro-Installer-*-windows-x64.zip
-            dist/DooglePro-Portable-*-windows-x64.zip
 
   linux:
     name: Linux packages
@@ -113,8 +119,9 @@ jobs:
         with:
           name: linux-release
           path: |
+            dist/BlenheimPro-*-Linux-Installer.tar.gz
+            dist/BlenheimPro-*-Linux-Portable.tar.gz
             dist/DooglePro-Installer-*-linux-x86_64.tar.gz
-            dist/DooglePro-Portable-*-linux-x86_64.tar.gz
 
   publish:
     name: Publish GitHub release
@@ -130,16 +137,18 @@ jobs:
       - name: Write SHA256SUMS.txt
         run: |
           cd dist
-          sha256sum DooglePro-Installer-*-windows-x64.zip \
-            DooglePro-Portable-*-windows-x64.zip \
-            DooglePro-Installer-*-linux-x86_64.tar.gz \
-            DooglePro-Portable-*-linux-x86_64.tar.gz > SHA256SUMS.txt
+          sha256sum BlenheimPro-*-Windows-Installer.zip \
+            BlenheimPro-*-Windows-Portable.zip \
+            BlenheimPro-*-Linux-Installer.tar.gz \
+            BlenheimPro-*-Linux-Portable.tar.gz \
+            DooglePro-Installer-*-windows-x64.zip \
+            DooglePro-Installer-*-linux-x86_64.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          name: Doogle Pro ${{ needs.version.outputs.version }}
+          name: Blenheim Pro ${{ needs.version.outputs.version }}
           prerelease: ${{ needs.version.outputs.prerelease }}
           make_latest: ${{ needs.version.outputs.prerelease == 'true' && 'false' || 'true' }}
           generate_release_notes: true
@@ -148,22 +157,26 @@ jobs:
 
             | Download | File | What to do |
             | --- | --- | --- |
-            | **Windows installer (Recommended)** | `DooglePro-Installer-${{ needs.version.outputs.version }}-windows-x64.zip` | Unzip and run `DoogleProSetup.exe`. Works for a fresh install and for Quick Upgrade. |
-            | **Windows portable** | `DooglePro-Portable-${{ needs.version.outputs.version }}-windows-x64.zip` | Unzip anywhere and run `DooglePro.exe` inside the `DooglePro` folder. No installation. |
-            | **Linux installer (Recommended)** | `DooglePro-Installer-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz` | Extract and run `./install.sh`. Installs for this user under `~/.local` with no root password. Works for a fresh install and for Quick Upgrade with saved settings. |
-            | **Linux portable** | `DooglePro-Portable-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz` | Extract anywhere and run `./DooglePro` inside the `DooglePro` folder. No installation. |
+            | **Windows installer (Recommended)** | `BlenheimPro-${{ needs.version.outputs.version }}-Windows-Installer.zip` | Unzip and run `BlenheimProSetup.exe`. Works for a fresh install and for Quick Upgrade. |
+            | **Windows portable** | `BlenheimPro-${{ needs.version.outputs.version }}-Windows-Portable.zip` | Unzip anywhere and run `BlenheimPro.exe` inside the `BlenheimPro` folder. No installation. |
+            | **Linux installer (Recommended)** | `BlenheimPro-${{ needs.version.outputs.version }}-Linux-Installer.tar.gz` | Extract and run `./install.sh`. Installs for this user under `~/.local` with no root password. Works for a fresh install and for Quick Upgrade with saved settings. |
+            | **Linux portable** | `BlenheimPro-${{ needs.version.outputs.version }}-Linux-Portable.tar.gz` | Extract anywhere and run `./BlenheimPro` inside the `BlenheimPro` folder. No installation. |
             | **Checksums** | `SHA256SUMS.txt` | Verify the archives before you open them. |
 
-            Doogle Pro is a free, open-source, unsigned Windows program, so Windows Defender SmartScreen may say "Windows protected your PC" the first time you open it. Choose **More info → Run anyway**, and you can verify the archives with `SHA256SUMS.txt`.
+            Blenheim Pro is a free, open-source, unsigned Windows program, so Windows Defender SmartScreen may say "Windows protected your PC" the first time you open it. Choose **More info → Run anyway**, and you can verify the archives with `SHA256SUMS.txt`.
 
-            ## What's new in 1.0.8
+            Formerly Doogle Pro.
 
-            - Linux x86_64 builds are available as a per-user installer tarball and a portable tarball.
-            - The Linux launcher downloads the official Ungoogled Chromium portable Linux build, checks its published SHA-256, and rolls back if a new engine does not start.
-            - Opening a second window reuses the same profile and extension flags, so unpacked extensions stay loaded.
+            ## What's new in 1.1.0
+
+            - The browser is now Blenheim Pro. The Cavalier icon is unchanged.
+            - An existing Doogle Pro 1.0.7 or 1.0.8 install upgrades in place and keeps bookmarks, passwords, cookies, logins, extensions, and saved installer choices.
+            - After a Windows migration, open Default apps and click Set default for Blenheim Pro.
           files: |
+            dist/BlenheimPro-*-Windows-Installer.zip
+            dist/BlenheimPro-*-Windows-Portable.zip
+            dist/BlenheimPro-*-Linux-Installer.tar.gz
+            dist/BlenheimPro-*-Linux-Portable.tar.gz
             dist/DooglePro-Installer-*-windows-x64.zip
-            dist/DooglePro-Portable-*-windows-x64.zip
             dist/DooglePro-Installer-*-linux-x86_64.tar.gz
-            dist/DooglePro-Portable-*-linux-x86_64.tar.gz
             dist/SHA256SUMS.txt

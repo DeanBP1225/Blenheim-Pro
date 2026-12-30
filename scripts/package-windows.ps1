@@ -1,4 +1,4 @@
-# Build the portable Doogle Pro Windows x64 zip.
+# Build the portable Blenheim Pro Windows x64 zip.
 # The zip is the launcher only. Ungoogled Chromium is downloaded on first launch.
 
 $ErrorActionPreference = "Stop"
@@ -7,26 +7,45 @@ Set-Location $root
 
 cargo test --workspace
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-cargo build --release -p doogle-pro
+cargo build --release -p blenheim-pro --bin BlenheimPro
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$payload = Join-Path $root "target\release\BlenheimPro.exe"
+$env:BLENHEIM_PRO_PAYLOAD = $payload
+cargo build --release -p blenheim-pro --bin BlenheimProSetup
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$stage = Join-Path $root "dist\DooglePro"
+$stage = Join-Path $root "dist\BlenheimPro"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stage "scripts") | Out-Null
 
-Copy-Item (Join-Path $root "target\release\DooglePro.exe") $stage
+Copy-Item (Join-Path $root "target\release\BlenheimPro.exe") $stage
 Copy-Item (Join-Path $root "README.md") $stage
 Copy-Item (Join-Path $root "LICENSE") $stage
 New-Item -ItemType Directory -Path (Join-Path $stage "assets") | Out-Null
-Copy-Item (Join-Path $root "assets\doogle.svg") (Join-Path $stage "assets\doogle.svg")
+Copy-Item (Join-Path $root "assets\blenheim.svg") (Join-Path $stage "assets\blenheim.svg")
 Copy-Item (Join-Path $root "assets\icons") (Join-Path $stage "assets\icons") -Recurse
 Copy-Item (Join-Path $root "scripts\install-policies.ps1") (Join-Path $stage "scripts\install-policies.ps1")
 New-Item -ItemType File -Path (Join-Path $stage "portable") | Out-Null
 
 $version = ((Select-String -Path (Join-Path $root "Cargo.toml") -Pattern 'version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value)
-$zip = Join-Path $root "dist\DooglePro-Portable-$version-windows-x64.zip"
-if (Test-Path $zip) { Remove-Item -Force $zip }
+New-Item -ItemType Directory -Path (Join-Path $root "dist") -Force | Out-Null
+$zip = Join-Path $root "dist\BlenheimPro-$version-Windows-Portable.zip"
+$setup = Join-Path $root "dist\BlenheimPro-$version-Windows-Installer.zip"
+$compat = Join-Path $root "dist\DooglePro-Installer-$version-windows-x64.zip"
+foreach ($path in @($zip, $setup, $compat)) {
+  if (Test-Path $path) { Remove-Item -Force $path }
+}
 Compress-Archive -Path $stage -DestinationPath $zip
+Compress-Archive -Path (Join-Path $root "target\release\BlenheimProSetup.exe") -DestinationPath $setup
+$compatStage = Join-Path $root "dist\DoogleProSetup-compat"
+if (Test-Path $compatStage) { Remove-Item -Recurse -Force $compatStage }
+New-Item -ItemType Directory -Path $compatStage | Out-Null
+Copy-Item (Join-Path $root "target\release\BlenheimProSetup.exe") (Join-Path $compatStage "DoogleProSetup.exe")
+Compress-Archive -Path (Join-Path $compatStage "DoogleProSetup.exe") -DestinationPath $compat
 Get-FileHash $zip -Algorithm SHA256 | Format-List
+Get-FileHash $setup -Algorithm SHA256 | Format-List
+Get-FileHash $compat -Algorithm SHA256 | Format-List
 Write-Output "Wrote $zip"
+Write-Output "Wrote $setup"
+Write-Output "Wrote $compat"

@@ -9,6 +9,6 @@ if ! rustup target list --installed | grep -q '^x86_64-pc-windows-gnu$'; then
   exit 1
 fi
 cargo test --workspace
-cargo build --release -p doogle-pro --target x86_64-pc-windows-gnu
-echo "Binary: target/x86_64-pc-windows-gnu/release/DooglePro.exe"
+cargo build --release -p blenheim-pro --target x86_64-pc-windows-gnu
+echo "Binary: target/x86_64-pc-windows-gnu/release/BlenheimPro.exe"
 echo "Zip it on Windows with scripts/package-windows.ps1, or copy the exe next to a portable marker."

@@ -1,0 +1,39 @@
+[package]
+name = "blenheim-pro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "Blenheim Pro, a privacy-first browser launcher for Windows and Linux"
+
+[[bin]]
+name = "BlenheimPro"
+path = "src/main.rs"
+
+[[bin]]
+name = "BlenheimProSetup"
+path = "src/setup.rs"
+
+[dependencies]
+blenheim-core = { path = "../blenheim-core" }
+
+[build-dependencies]
+blenheim-core = { path = "../blenheim-core" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_LibraryLoader",
+] }

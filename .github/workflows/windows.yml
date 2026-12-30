@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Test, build, and package the portable zip
+      - name: Test, build, and package the Windows zips
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1
       - name: Read version
@@ -30,8 +30,11 @@ jobs:
           "version=$($match.Matches[0].Groups[1].Value)" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         with:
-          name: DooglePro-Portable-${{ steps.version.outputs.version }}-windows-x64
-          path: dist/DooglePro-Portable-${{ steps.version.outputs.version }}-windows-x64.zip
+          name: BlenheimPro-${{ steps.version.outputs.version }}-Windows
+          path: |
+            dist/BlenheimPro-${{ steps.version.outputs.version }}-Windows-Portable.zip
+            dist/BlenheimPro-${{ steps.version.outputs.version }}-Windows-Installer.zip
+            dist/DooglePro-Installer-${{ steps.version.outputs.version }}-windows-x64.zip
 
   linux:
     name: Linux release
@@ -48,8 +51,9 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: DooglePro-Linux-${{ steps.version.outputs.version }}-x86_64
+          name: BlenheimPro-Linux-${{ steps.version.outputs.version }}-x86_64
           path: |
-            dist/DooglePro-Portable-${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
+            dist/BlenheimPro-${{ steps.version.outputs.version }}-Linux-Portable.tar.gz
+            dist/BlenheimPro-${{ steps.version.outputs.version }}-Linux-Installer.tar.gz
             dist/DooglePro-Installer-${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
             dist/SHA256SUMS-linux.txt
