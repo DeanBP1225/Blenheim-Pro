@@ -56,6 +56,8 @@ pub struct LaunchInput<'a> {
     pub hardware_acceleration: bool,
     pub show_bookmark_bar: bool,
     pub restore_on_startup: bool,
+    /// Pass Chromium's `--restore-last-session` when a previous profile exists.
+    pub restore_last_session: bool,
     pub extensions: &'a [String],
     pub urls: &'a [String],
     pub incognito: bool,
@@ -126,8 +128,43 @@ pub fn chromium_args(input: &LaunchInput<'_>) -> Vec<String> {
     if input.incognito {
         args.push("--incognito".to_string());
     }
+    if input.restore_last_session && !input.incognito {
+        args.push("--restore-last-session".to_string());
+    }
     args.extend(input.urls.iter().cloned());
     args
+}
+
+/// Chromium `session.restore_on_startup`: 1 continues the last session, 5 opens the New Tab page.
+pub fn chromium_restore_on_startup_value(restore: bool) -> i64 {
+    if restore {
+        1
+    } else {
+        5
+    }
+}
+
+pub fn initial_preferences(restore_on_startup: bool) -> Value {
+    json!({
+        "session": {
+            "restore_on_startup": chromium_restore_on_startup_value(restore_on_startup)
+        }
+    })
+}
+
+pub fn apply_session_restore_preference(prefs: &mut Value, restore_on_startup: bool) {
+    let Some(object) = prefs.as_object_mut() else {
+        return;
+    };
+    let session = object
+        .entry("session")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    if let Some(session) = session.as_object_mut() {
+        session.insert(
+            "restore_on_startup".into(),
+            Value::from(chromium_restore_on_startup_value(restore_on_startup)),
+        );
+    }
 }
 
 pub fn managed_policy(input: &LaunchInput<'_>) -> Value {
@@ -225,12 +262,9 @@ pub fn strip_tracked_preferences(prefs: &mut Value) {
     object.remove("default_search_provider_data");
     object.remove("homepage");
     object.remove("homepage_is_newtabpage");
-    if let Some(session) = object.get_mut("session").and_then(Value::as_object_mut) {
-        session.remove("restore_on_startup");
-        if session.is_empty() {
-            object.remove("session");
-        }
-    }
+    // `session.restore_on_startup` is written below from Blenheim's own setting.
+    // It is a normal preference, not an enterprise policy, so Chromium Settings
+    // can still change it.
 }
 
 pub fn show_home_button_reg_args() -> [&'static str; 9] {
@@ -288,9 +322,19 @@ pub fn apply_profile_files(
     }
     std::fs::create_dir_all(profile_dir).map_err(|err| err.to_string())?;
     let prefs_path = profile_dir.join("Preferences");
+    let first_profile = !prefs_path.is_file();
+    if first_profile {
+        if let Some(user_data) = profile_dir.parent() {
+            crate::util::write_json(
+                &user_data.join("Initial Preferences"),
+                &initial_preferences(input.restore_on_startup),
+            )?;
+        }
+    }
     merge_json_file(&prefs_path, &preference_overlay(input))?;
     let mut prefs = crate::util::read_json_or_empty(&prefs_path)?;
     strip_tracked_preferences(&mut prefs);
+    apply_session_restore_preference(&mut prefs, input.restore_on_startup);
     crate::util::write_json(&prefs_path, &prefs)?;
     merge_json_file(
         local_state,
@@ -324,6 +368,7 @@ mod tests {
             hardware_acceleration: true,
             show_bookmark_bar: true,
             restore_on_startup: true,
+            restore_last_session: false,
             extensions: &[],
             urls: &[],
             incognito: false,
@@ -471,8 +516,31 @@ mod tests {
         assert!(prefs.get("homepage").is_none());
         assert!(prefs.get("homepage_is_newtabpage").is_none());
         assert!(prefs.get("default_search_provider_data").is_none());
-        assert!(prefs["session"].get("restore_on_startup").is_none());
+        assert_eq!(prefs["session"]["restore_on_startup"], 1);
         assert_eq!(prefs["session"]["startup_urls"][0], "https://keep.example");
+        let initial = dir.join("Initial Preferences");
+        assert!(!initial.is_file(), "existing profiles keep their Preferences file");
+        let fresh = crate::util::test_dir("privacy-initial");
+        let fresh_profile = fresh.join("Default");
+        apply_profile_files(
+            &fresh_profile,
+            &fresh.join("Local State"),
+            &fresh.join("policy.json"),
+            &input(&fresh),
+        )
+        .unwrap();
+        let initial_prefs: Value = serde_json::from_str(
+            &std::fs::read_to_string(fresh.join("Initial Preferences")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(initial_prefs["session"]["restore_on_startup"], 1);
+        let fresh_prefs: Value = serde_json::from_str(
+            &std::fs::read_to_string(fresh_profile.join("Preferences")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(fresh_prefs["session"]["restore_on_startup"], 1);
+        let policy = std::fs::read_to_string(fresh.join("policy.json")).unwrap();
+        assert!(!policy.contains("RestoreOnStartup"));
         assert!(dir.join("policy.json").is_file());
         assert_eq!(
             serde_json::from_str::<Value>(

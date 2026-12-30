@@ -172,6 +172,7 @@ fn linux_install(
             password_proton: false,
             password_default: "builtin".into(),
             clear_feed: false,
+            restore_on_startup: settings.restore_on_startup,
         }
     };
     if import && !upgrading && !request.browsers.is_empty() {
@@ -334,7 +335,15 @@ pub(crate) fn default_request() -> blenheim_core::install::InstallRequest {
             .is_file();
     if let Some(mut saved) = blenheim_core::install::InstallerFile::load(&data.join("installer.ini")) {
         saved.install_dir = blenheim_core::rebrand::rewrite_install_dir(&saved.install_dir);
-        return saved.into_request(true);
+        let mut request = saved.into_request(true);
+        if let Ok(text) = std::fs::read_to_string(data.join("installer.ini")) {
+            if !text.contains("restore_on_startup=") {
+                if let Ok(settings) = blenheim_core::settings::Settings::load(&data.join("settings.json")) {
+                    request.restore_on_startup = settings.restore_on_startup;
+                }
+            }
+        }
+        return request;
     }
     if data.join("settings.json").is_file() {
         let settings = blenheim_core::settings::Settings::load(&data.join("settings.json")).unwrap_or_default();
@@ -365,6 +374,7 @@ pub(crate) fn default_request() -> blenheim_core::install::InstallRequest {
         password_proton: false,
         password_default: "builtin".into(),
         clear_feed: false,
+        restore_on_startup: true,
     }
 }
 
@@ -420,6 +430,7 @@ pub(crate) fn perform_install(
     let roaming = dirs_roaming()?;
     let desktop = dirs_desktop()?;
     let local = dirs_local()?;
+    close_profile_chrome(&roaming);
     progress(12, "Moving a previous Doogle Pro profile if one is present");
     let migration = blenheim_core::rebrand::migrate_windows_layout(&local, &roaming, &desktop);
     let mut request = request.clone();
@@ -942,6 +953,94 @@ pub(crate) fn running_image_names() -> Vec<String> {
         .into_iter()
         .map(|(name, _)| name)
         .collect()
+}
+
+/// Close Chromium windows that belong to this Blenheim/Doogle profile.
+/// A hardlinked `chrome.exe` used by another app is left alone unless its
+/// command line points at our profile folder.
+#[cfg(windows)]
+fn close_profile_chrome(roaming: &std::path::Path) {
+    let markers = [
+        roaming
+            .join("BlenheimPro")
+            .join("profile")
+            .display()
+            .to_string(),
+        roaming
+            .join("DooglePro")
+            .join("profile")
+            .display()
+            .to_string(),
+    ];
+    let mut command = std::process::Command::new("powershell");
+    command.args([
+        "-NoProfile",
+        "-Command",
+        "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Csv -NoTypeInformation",
+    ]);
+    blenheim_core::process::hide_console_window(&mut command);
+    let Ok(output) = command.output() else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut pids = Vec::new();
+    for line in text.lines().skip(1) {
+        let lower = line.to_ascii_lowercase();
+        if !markers
+            .iter()
+            .any(|marker| lower.contains(&marker.to_ascii_lowercase()))
+        {
+            continue;
+        }
+        if let Some(pid) = line
+            .split(',')
+            .next()
+            .map(|part| part.trim_matches('"').trim())
+            .and_then(|part| part.parse::<u32>().ok())
+        {
+            pids.push(pid);
+        }
+    }
+    if pids.is_empty() {
+        return;
+    }
+    if let Ok(mut slot) = CLOSE_PIDS.lock() {
+        *slot = pids.clone();
+    }
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::EnumWindows(
+            Some(close_window),
+            windows::Win32::Foundation::LPARAM(0),
+        );
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    while std::time::Instant::now() < deadline {
+        let still = pids.iter().any(|pid| process_running(*pid));
+        if !still {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    for pid in pids {
+        if process_running(pid) {
+            let mut command = std::process::Command::new("taskkill");
+            command.args(["/F", "/PID", &pid.to_string()]);
+            blenheim_core::process::hide_console_window(&mut command);
+            let _ = command.output();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn process_running(pid: u32) -> bool {
+    let mut command = std::process::Command::new("tasklist");
+    command.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
+    blenheim_core::process::hide_console_window(&mut command);
+    command
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()))
+        .unwrap_or(false)
 }
 
 #[cfg(windows)]

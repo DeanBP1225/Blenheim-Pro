@@ -429,6 +429,7 @@ impl ControlCenter {
                 "installed": installed_ublock_dir(&self.layout.extensions_root()).is_some()
             },
             "clear_feed": self.settings.clear_feed,
+            "restore_on_startup": self.settings.restore_on_startup,
             "hardware_acceleration": self.settings.hardware_acceleration,
             "bookmark_bar": self.settings.show_bookmark_bar,
             "profile": self.settings.profile_directory,
@@ -491,6 +492,9 @@ impl ControlCenter {
         }
         if let Some(value) = body.get("clear_feed").and_then(Value::as_bool) {
             self.settings.clear_feed = value;
+        }
+        if let Some(value) = body.get("restore_on_startup").and_then(Value::as_bool) {
+            self.settings.restore_on_startup = value;
         }
         if let Some(dir) = body.get("download_dir").and_then(Value::as_str) {
             self.settings.download_dir = dir.trim().to_string();
@@ -1486,7 +1490,7 @@ mod tests {
         assert!(html.contains("about-engine-note"));
         assert!(html.contains("Download and install update"));
         assert!(html.contains("It installs the next time Blenheim Pro starts."));
-        assert!(text.contains("1.1.1"));
+        assert!(text.contains("1.1.2"));
         assert!(!text.contains("not_configured"));
         assert!(text.contains("up_to_date"));
         let welcome = center.handle(&request("GET", "/welcome", None, ""), true);
@@ -1505,7 +1509,7 @@ mod tests {
         assert!(launcher_banner(47331).contains("DuckDuckGo"));
         assert!(!launcher_banner(47331).contains("Leave this window open"));
         assert!(launcher_banner(47331).contains("background"));
-        assert!(launcher_banner(47331).contains("1.1.1"));
+        assert!(launcher_banner(47331).contains("1.1.2"));
         assert!(host_is_loopback("127.0.0.1:47331"));
         assert!(!host_is_loopback("example.com"));
     }

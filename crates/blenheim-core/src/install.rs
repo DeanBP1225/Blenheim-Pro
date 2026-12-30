@@ -165,6 +165,7 @@ pub struct InstallRequest {
     pub password_proton: bool,
     pub password_default: String,
     pub clear_feed: bool,
+    pub restore_on_startup: bool,
 }
 
 pub fn apply_quick_settings(settings: &mut crate::settings::Settings, request: &InstallRequest) {
@@ -182,6 +183,7 @@ pub fn apply_quick_settings(settings: &mut crate::settings::Settings, request: &
     settings.password_proton = request.password_proton || request.password_default == "proton";
     settings.password_default = request.password_default.clone();
     settings.clear_feed = request.clear_feed;
+    settings.restore_on_startup = request.restore_on_startup;
     if request.reset_wizard {
         crate::settings::rerun_wizard_keep_bookmarks(settings);
     }
@@ -205,6 +207,7 @@ pub struct InstallerFile {
     pub vaultwarden_url: String,
     pub github_repo: String,
     pub clear_feed: bool,
+    pub restore_on_startup: bool,
 }
 
 impl InstallerFile {
@@ -226,6 +229,7 @@ impl InstallerFile {
             vaultwarden_url: request.vaultwarden_url.clone(),
             github_repo: request.github_repo.clone(),
             clear_feed: request.clear_feed,
+            restore_on_startup: request.restore_on_startup,
         }
     }
 
@@ -254,6 +258,7 @@ impl InstallerFile {
                 }
             },
             clear_feed: settings.clear_feed,
+            restore_on_startup: settings.restore_on_startup,
         }
     }
 
@@ -276,12 +281,13 @@ impl InstallerFile {
             password_proton: self.password_proton,
             password_default: self.password_default,
             clear_feed: self.clear_feed,
+            restore_on_startup: self.restore_on_startup,
         }
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let text = format!(
-            "[installer]\ninstalled_version={}\ninstall_dir={}\ndesktop_shortcut={}\nstart_menu_shortcut={}\nregister_default_apps={}\nclose_open_browsers={}\n\n[preferences]\nsearch_engine={}\nsearxng_url={}\nsearxng_fallback={}\npassword_builtin={}\npassword_bitwarden={}\npassword_proton={}\npassword_default={}\nvaultwarden_url={}\ngithub_repo={}\nclear_feed={}\n",
+            "[installer]\ninstalled_version={}\ninstall_dir={}\ndesktop_shortcut={}\nstart_menu_shortcut={}\nregister_default_apps={}\nclose_open_browsers={}\n\n[preferences]\nsearch_engine={}\nsearxng_url={}\nsearxng_fallback={}\npassword_builtin={}\npassword_bitwarden={}\npassword_proton={}\npassword_default={}\nvaultwarden_url={}\ngithub_repo={}\nclear_feed={}\nrestore_on_startup={}\n",
             self.installed_version,
             self.install_dir.display(),
             flag(self.desktop_shortcut),
@@ -297,7 +303,8 @@ impl InstallerFile {
             self.password_default,
             self.vaultwarden_url,
             self.github_repo,
-            flag(self.clear_feed)
+            flag(self.clear_feed),
+            flag(self.restore_on_startup)
         );
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
@@ -343,6 +350,10 @@ impl InstallerFile {
                 }
             },
             clear_feed: truth(values.get("clear_feed").map(String::as_str)),
+            restore_on_startup: values
+                .get("restore_on_startup")
+                .map(|value| truth(Some(value.as_str())))
+                .unwrap_or(true),
         })
     }
 }
@@ -650,7 +661,7 @@ mod tests {
         assert_eq!(entry.key, UNINSTALL_KEY);
         assert!(entry.uninstall_string.contains("BlenheimProSetup.exe"));
         assert!(entry.uninstall_string.contains("--uninstall"));
-        assert_eq!(entry.display_version, "1.1.1");
+        assert_eq!(entry.display_version, "1.1.2");
         assert_eq!(taskbar_icon_poll_ms(0), 400);
         assert_eq!(taskbar_icon_poll_ms(9_000), 400);
         assert_eq!(taskbar_icon_poll_ms(10_000), 1500);
@@ -676,7 +687,7 @@ mod tests {
         assert!(manifest.contains("{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"));
         assert!(manifest.contains("{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"));
         assert!(manifest.contains("PerMonitorV2"));
-        assert!(manifest.contains("1.1.1.0"));
+        assert!(manifest.contains("1.1.2.0"));
         assert!(!manifest.contains("1.0.3-rc1.0"));
         let command = parse_setup_command(&[
             "BlenheimProSetup.exe".into(),
@@ -708,6 +719,7 @@ mod tests {
             password_proton: true,
             password_default: "proton".into(),
             clear_feed: false,
+            restore_on_startup: true,
         };
         apply_quick_settings(&mut settings, &request);
         assert!(!settings.onboarding_complete);
@@ -722,6 +734,8 @@ mod tests {
         saved.save(&dir.join("installer.ini")).unwrap();
         let loaded = InstallerFile::load(&dir.join("installer.ini")).unwrap();
         assert_eq!(loaded, saved);
+        assert!(loaded.restore_on_startup);
+        assert!(std::fs::read_to_string(dir.join("installer.ini")).unwrap().contains("restore_on_startup=true"));
         assert!(std::fs::read_to_string(dir.join("installer.ini")).unwrap().contains("[preferences]"));
         let mut previous = crate::settings::Settings::default();
         previous.search_engine = "startpage".into();
@@ -746,7 +760,7 @@ mod tests {
         older.github_repo.clear();
         let seeded_blank = InstallerFile::from_settings(&older, Path::new(r"C:\BlenheimPro"));
         assert_eq!(seeded_blank.github_repo, crate::settings::DEFAULT_GITHUB_REPO);
-        assert_eq!(crate::VERSION, "1.1.1");
+        assert_eq!(crate::VERSION, "1.1.2");
         assert!(!settings.clear_feed);
         assert_eq!(settings.password_default, "proton");
         assert!(settings.password_proton);

@@ -22,7 +22,7 @@ fn main() {
         let rc_path = out.join("blenheim.rc");
         let manifest = out.join("blenheim.manifest");
         std::fs::write(&manifest, blenheim_core::install::windows_application_manifest()).unwrap();
-        let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.1.1".into());
+        let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.1.2".into());
         let numeric = version_commas(&blenheim_core::version::windows_file_version(&version));
         std::fs::write(
             &rc_path,

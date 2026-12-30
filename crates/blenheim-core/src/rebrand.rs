@@ -282,6 +282,12 @@ pub fn migrate_windows_layout(
                 .notes
                 .push("Restored a clean session exit so tabs can reopen".into());
         }
+        if crate::settings::enable_restore_unless_explicitly_off(&data.join("settings.json")).unwrap_or(true)
+        {
+            report
+                .notes
+                .push("Continue where you left off is on for this profile".into());
+        }
     }
     report.migrated = report.migrated
         || roaming_app_data.join(APP_DIR_NAME).is_dir()
@@ -334,6 +340,7 @@ pub fn migrate_linux_layout(data_home: &Path, config_home: &Path, home: &Path) -
             report.notes.push("Restored unpacked extension settings onto stable ids".into());
         }
         report.notes.extend(repair.notes);
+        let _ = crate::settings::enable_restore_unless_explicitly_off(&data.join("settings.json"));
     }
     report.migrated = report.migrated
         || config_home.join(APP_DIR_NAME).is_dir() && !config_home.join(LEGACY_APP_DIR_NAME).exists();

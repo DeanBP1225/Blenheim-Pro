@@ -457,6 +457,7 @@ mod tests {
             password_proton: false,
             password_default: "builtin".into(),
             clear_feed: false,
+            restore_on_startup: true,
         };
         let saved = InstallerFile::from_request(&request, "1.0.8");
         saved.save(&dirs.installer_ini()).unwrap();

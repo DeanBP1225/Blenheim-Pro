@@ -162,6 +162,7 @@
         <label class="check"><input id="ask" type="checkbox"> Ask where to save each file</label>
         <label class="check"><input id="hw" type="checkbox"> Hardware acceleration</label>
         <label class="check"><input id="bar" type="checkbox"> Bookmark bar</label>
+        <label class="check"><input id="restore" type="checkbox" checked> Continue where you left off</label>
         <label for="profile">Chromium profile</label>
         <input id="profile" type="text" spellcheck="false">
         <label for="manifest">Blenheim Pro beta manifest URL</label>
@@ -339,6 +340,7 @@
       document.getElementById("ask").checked = !!status.downloads.ask;
       document.getElementById("hw").checked = !!status.hardware_acceleration;
       document.getElementById("bar").checked = !!status.bookmark_bar;
+      document.getElementById("restore").checked = status.restore_on_startup !== false;
       document.getElementById("profile").value = status.profile || "Default";
       document.getElementById("manifest").value = status.app_update_manifest_url || "";
       document.getElementById("ublock").checked = !!status.ublock.enabled;
@@ -425,6 +427,7 @@
         ask_where_to_save: document.getElementById("ask").checked,
         hardware_acceleration: document.getElementById("hw").checked,
         show_bookmark_bar: document.getElementById("bar").checked,
+        restore_on_startup: document.getElementById("restore").checked,
         profile_directory: document.getElementById("profile").value,
         app_update_manifest_url: document.getElementById("manifest").value
       }).then(function () { say("Saved. Profile, theme, downloads, and hardware acceleration apply on the next browser start.", "ok"); return refresh(); })

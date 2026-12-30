@@ -69,6 +69,7 @@ const ID_FIREFOX: i32 = 1145;
 const ID_LIBREWOLF: i32 = 1146;
 const ID_CLOSE: i32 = 1115;
 const ID_CLEARFEED: i32 = 1116;
+const ID_RESTORE: i32 = 1117;
 const ID_RESET: i32 = 1114;
 const ID_SEARCH: i32 = 1120;
 const ID_SEARX: i32 = 1121;
@@ -102,7 +103,7 @@ const BROWSER_CHOICES: &[(i32, &str, &str)] = &[
 ];
 const STEP1: &[i32] = &[
     1404, ID_PATH, ID_BROWSE, ID_DESKTOP, ID_START, ID_APPS, ID_BRAVE, ID_CHROME, ID_EDGE, ID_VIVALDI,
-    ID_OPERA, ID_OPERAGX, ID_FIREFOX, ID_LIBREWOLF, ID_CLOSE, ID_RESET, ID_CLEARFEED, 1401, ID_SEARCH, 1405,
+    ID_OPERA, ID_OPERAGX, ID_FIREFOX, ID_LIBREWOLF, ID_CLOSE, ID_RESET, ID_CLEARFEED, ID_RESTORE, 1401, ID_SEARCH, 1405,
     ID_SEARX, ID_FALLBACK, 1402, ID_BUILTIN, ID_BITWARDEN, ID_PROTON, 1403, ID_DEFAULT, 1406, 1407, ID_VAULT,
 ];
 const STEP2: &[i32] = &[ID_STATUS, ID_LOG];
@@ -414,8 +415,20 @@ unsafe fn build(hwnd: HWND) {
         24,
         request.clear_feed,
     );
-    label(hwnd, instance, dpi, 1401, "Search engine", 28, 484, 200, 20);
-    combo(hwnd, instance, dpi, ID_SEARCH, 28, 504, 320, 180);
+    check(
+        hwnd,
+        instance,
+        dpi,
+        ID_RESTORE,
+        "Continue where you left off",
+        28,
+        474,
+        660,
+        24,
+        request.restore_on_startup,
+    );
+    label(hwnd, instance, dpi, 1401, "Search engine", 28, 504, 200, 20);
+    combo(hwnd, instance, dpi, ID_SEARCH, 28, 524, 320, 180);
     add_combo(hwnd, ID_SEARCH, "DuckDuckGo (Default)");
     add_combo(hwnd, ID_SEARCH, "Brave Search");
     add_combo(hwnd, ID_SEARCH, "Your own SearXNG");
@@ -423,8 +436,8 @@ unsafe fn build(hwnd: HWND) {
     add_combo(hwnd, ID_SEARCH, "Mojeek");
     select_combo(hwnd, ID_SEARCH, search_index(&request.search_engine));
     label(hwnd, instance, dpi, 1405, "Your SearXNG address", 360, 484, 220, 20);
-    edit(hwnd, instance, dpi, ID_SEARX, &request.searxng_url, 360, 504, 360, 26);
-    combo(hwnd, instance, dpi, ID_FALLBACK, 360, 536, 220, 80);
+    edit(hwnd, instance, dpi, ID_SEARX, &request.searxng_url, 360, 524, 360, 26);
+    combo(hwnd, instance, dpi, ID_FALLBACK, 360, 556, 220, 80);
     add_combo(hwnd, ID_FALLBACK, "Fallback: DuckDuckGo");
     add_combo(hwnd, ID_FALLBACK, "Fallback: Brave Search");
     select_combo(hwnd, ID_FALLBACK, if request.searxng_fallback == "brave" { 1 } else { 0 });
@@ -823,6 +836,7 @@ unsafe fn read_request(hwnd: HWND) -> blenheim_core::install::InstallRequest {
         _ => "builtin".into(),
     };
     request.clear_feed = checked(hwnd, ID_CLEARFEED);
+    request.restore_on_startup = checked(hwnd, ID_RESTORE);
     request
 }
 
@@ -1067,7 +1081,7 @@ unsafe fn apply_font(hwnd: HWND) {
     let ids = [
         ID_TITLE, ID_TAG, ID_BADGE, 1400, 1404, ID_PATH, ID_BROWSE, ID_DESKTOP, ID_START, ID_APPS,
         ID_BRAVE, ID_CHROME, ID_EDGE, ID_VIVALDI, ID_OPERA, ID_OPERAGX, ID_FIREFOX, ID_LIBREWOLF,
-        ID_CLOSE, ID_RESET, ID_CLEARFEED, 1401, ID_SEARCH, 1405, ID_SEARX, ID_FALLBACK, 1402, ID_BUILTIN, ID_BITWARDEN,
+        ID_CLOSE, ID_RESET, ID_CLEARFEED, ID_RESTORE, 1401, ID_SEARCH, 1405, ID_SEARX, ID_FALLBACK, 1402, ID_BUILTIN, ID_BITWARDEN,
         ID_PROTON, 1406, 1407, ID_VAULT, 1403, ID_DEFAULT, ID_STATUS, ID_LOG, ID_SUMMARY, ID_LAUNCH,
         ID_QUICK, ID_BACK, ID_NEXT, ID_CANCEL,
     ];

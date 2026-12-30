@@ -232,6 +232,15 @@ fn launch(
         launch_settings.restore_on_startup,
         profile_ready,
     );
+    if launch_settings.restore_on_startup
+        && profile_ready
+        && cli.urls.is_empty()
+        && !open_settings
+    {
+        // Session restore brings back the previous windows. Extra startup URLs
+        // would open beside those tabs, and a lone New Tab would replace them.
+        urls.clear();
+    }
     let plan = match build_launch_plan(layout, &center_settings(&center), &urls, cli.private, port)
     {
         Ok(plan) => plan,
@@ -593,6 +602,13 @@ pub fn build_launch_plan(
         hardware_acceleration: settings.hardware_acceleration,
         show_bookmark_bar: settings.show_bookmark_bar,
         restore_on_startup: settings.restore_on_startup,
+        restore_last_session: settings.restore_on_startup
+            && !incognito
+            && urls.is_empty()
+            && layout
+                .profile_dir(&profile)
+                .join("Preferences")
+                .is_file(),
         extensions: &extensions,
         urls,
         incognito,
@@ -750,6 +766,9 @@ mod tests {
         assert!(restored.is_empty());
         let plan = build_launch_plan(&layout, &settings, &restored, false, 47331).unwrap();
         assert!(plan.args.iter().all(|arg| !arg.contains("facebook.com")));
+        assert!(plan.args.iter().any(|arg| arg == "--restore-last-session"));
+        let prefs = fs::read_to_string(layout.profile_dir("Default").join("Preferences")).unwrap();
+        assert!(prefs.contains("\"restore_on_startup\": 1"));
         let secondary = secondary_launch_args(&layout, &settings, &[], false, 47331).unwrap();
         assert!(secondary.iter().any(|arg| arg.starts_with("--user-data-dir=")));
         assert!(secondary.iter().any(|arg| arg.starts_with("--load-extension=")));

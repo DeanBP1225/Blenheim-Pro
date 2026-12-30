@@ -912,6 +912,25 @@ mod tests {
                 pin: false
             }]
         );
+        let restored = [
+            (4u32, "https://gmail.com/mail/u/0/#inbox".into(), true),
+            (8u32, "https://example.com/article".into(), false),
+        ];
+        let again = startup_pin_actions(&["https://gmail.com".into()], &restored);
+        assert_eq!(
+            again,
+            vec![PinAction::Adopt {
+                tab_id: 4,
+                pin: false
+            }]
+        );
+        let missing = startup_pin_actions(
+            &["https://gmail.com".into(), "https://calendar.example/".into()],
+            &restored,
+        );
+        assert!(missing.iter().any(|action| matches!(action, PinAction::Adopt { tab_id: 4, .. })));
+        assert!(missing.iter().any(|action| matches!(action, PinAction::Create { url } if url.contains("calendar.example"))));
+        assert_eq!(missing.len(), 2);
         assert!(updated_pin_action().is_none());
         assert_eq!(
             removed_pin_action(4, &[("https://gmail.com/".into(), 4)], true),

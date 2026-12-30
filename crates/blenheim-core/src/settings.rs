@@ -220,6 +220,28 @@ impl Settings {
     }
 }
 
+/// Turn session restore on unless this settings file already stores an explicit off.
+pub fn enable_restore_unless_explicitly_off(path: &Path) -> Result<bool, String> {
+    if !path.exists() {
+        return Ok(true);
+    }
+    let text = fs::read_to_string(path).map_err(|err| err.to_string())?;
+    if text.trim().is_empty() {
+        return Ok(true);
+    }
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|err| format!("settings file is not valid JSON: {err}"))?;
+    if value.get("restore_on_startup") == Some(&serde_json::Value::Bool(false)) {
+        return Ok(false);
+    }
+    let mut settings = Settings::load(path)?;
+    if !settings.restore_on_startup {
+        settings.restore_on_startup = true;
+        settings.save(path)?;
+    }
+    Ok(true)
+}
+
 pub fn sanitize_profile_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() || name.len() > 64 {
@@ -251,6 +273,7 @@ mod tests {
         assert!(settings.app_update_manifest_url.is_empty());
         assert_eq!(settings.theme, "bob-hud-dark");
         assert!(settings.ublock_enabled);
+        assert!(settings.restore_on_startup);
         assert!(settings.hardware_acceleration);
         assert!(settings.show_bookmark_bar);
         assert_eq!(settings.update_channel, "beta");
@@ -304,6 +327,18 @@ mod tests {
         settings.setup_wizard_version = SETUP_WIZARD_VERSION;
         settings.onboarding_complete = true;
         assert!(!needs_finish_setup(&settings));
+    }
+
+    #[test]
+    fn upgrade_turns_restore_on_unless_the_user_turned_it_off() {
+        let dir = crate::util::test_dir("restore-upgrade");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"theme":"clean-light"}"#).unwrap();
+        assert!(enable_restore_unless_explicitly_off(&path).unwrap());
+        assert!(Settings::load(&path).unwrap().restore_on_startup);
+        fs::write(&path, r#"{"restore_on_startup":false,"theme":"clean-light"}"#).unwrap();
+        assert!(!enable_restore_unless_explicitly_off(&path).unwrap());
+        assert!(!Settings::load(&path).unwrap().restore_on_startup);
     }
 
     #[test]
