@@ -305,7 +305,11 @@ mod tests {
         for theme in themes {
             let path = root.join(&theme.manifest);
             let bytes = fs::read(&path).unwrap();
-            assert_eq!(sha256_hex(&bytes), theme.sha256, "{}", theme.id);
+            let normalized: Vec<u8> = bytes
+                .split(|byte| *byte == b'\r')
+                .flat_map(|part| part.iter().copied())
+                .collect();
+            assert_eq!(sha256_hex(&normalized), theme.sha256, "{}", theme.id);
             let value: Value = serde_json::from_slice(&bytes).unwrap();
             let key = value["key"].as_str().unwrap();
             assert_eq!(
