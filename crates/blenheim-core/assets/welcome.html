@@ -249,10 +249,10 @@
       h.textContent = "Choose search";
       const p = document.createElement("p");
       p.className = "sub";
-      p.textContent = "DuckDuckGo is the default. Brave Search, Startpage, and Mojeek never use Google or Microsoft. If configured, your self-hosted SearXNG instance is used while it answers, and search falls back automatically when it's offline.";
+      p.textContent = "DuckDuckGo is the default. Brave Search, Startpage, and Mojeek never use Google or Microsoft. If configured, their own self-hosted SearXNG instance is used while it answers, and search falls back automatically when it's offline.";
       const grid = document.createElement("div");
       grid.className = "choices";
-      [["duckduckgo", "DuckDuckGo", "Ready now. Nothing else to configure."], ["brave", "Brave Search", "Independent index."], ["startpage", "Startpage", "Private results from an independent index."], ["mojeek", "Mojeek", "Its own crawler. No Google or Microsoft."], ["searxng", "Your own SearXNG", "Your self-hosted instance, used while it answers."]].forEach(function (item) {
+      [["duckduckgo", "DuckDuckGo", "Ready now. Nothing else to configure."], ["brave", "Brave Search", "Independent index."], ["startpage", "Startpage", "Private results from an independent index."], ["mojeek", "Mojeek", "Its own crawler. No Google or Microsoft."], ["searxng", "Their own SearXNG", "Their own self-hosted instance, used while it answers."]].forEach(function (item) {
         const card = document.createElement("button");
         card.type = "button";
         card.className = "choice" + (searchMode === item[0] ? " active" : "");

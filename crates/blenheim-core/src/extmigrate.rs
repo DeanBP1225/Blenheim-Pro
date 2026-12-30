@@ -120,7 +120,7 @@ pub fn planned_id_mappings(data_root: &Path) -> Vec<(Vec<String>, String)> {
         extkeys::THEME_SWITCHER_KEY,
         windows,
     );
-    for theme_id in ["bob-hud-dark", "blenheim-midnight", "clean-light"] {
+    for theme_id in crate::themes::builtin_theme_ids() {
         if let Some(key) = extkeys::theme_key(theme_id) {
             push_simple_mapping(
                 &mut mappings,

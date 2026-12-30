@@ -194,6 +194,12 @@ impl Settings {
             .map_err(|err| format!("settings file is not valid: {err}"))?;
         if settings.github_repo.trim().is_empty() {
             settings.github_repo = default_github_repo();
+        } else if settings
+            .github_repo
+            .trim()
+            .eq_ignore_ascii_case(crate::rebrand::GITHUB_REPO_LEGACY)
+        {
+            settings.github_repo = crate::rebrand::GITHUB_REPO.to_string();
         }
         Ok(settings)
     }
@@ -311,6 +317,26 @@ mod tests {
         );
         fs::write(&path, r#"{"github_repo":"example/fork"}"#).unwrap();
         assert_eq!(Settings::load(&path).unwrap().github_repo, "example/fork");
+        fs::write(&path, r#"{"github_repo":"DeanBP1225/Doogle-Pro","theme":"clean-light"}"#).unwrap();
+        let migrated = Settings::load(&path).unwrap();
+        assert_eq!(migrated.github_repo, "DeanBP1225/Blenheim-Pro");
+        assert_eq!(migrated.theme, "clean-light");
+        fs::write(&path, r#"{"github_repo":"DeanBP1225/Blenheim-Pro"}"#).unwrap();
+        assert_eq!(
+            Settings::load(&path).unwrap().github_repo,
+            "DeanBP1225/Blenheim-Pro"
+        );
+    }
+
+    #[test]
+    fn upgrade_keeps_the_selected_theme() {
+        let dir = crate::util::test_dir("theme-upgrade");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"theme":"blenheim-midnight","github_repo":"DeanBP1225/Doogle-Pro"}"#).unwrap();
+        let loaded = Settings::load(&path).unwrap();
+        assert_eq!(loaded.theme, "blenheim-midnight");
+        loaded.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().theme, "blenheim-midnight");
     }
 
     #[test]

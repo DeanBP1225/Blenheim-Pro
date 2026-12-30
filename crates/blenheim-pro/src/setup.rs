@@ -190,6 +190,11 @@ fn linux_install(
     let previous = blenheim_core::linux::remembered_linux_version(&data, &install_root);
     blenheim_core::install::apply_quick_settings(&mut settings, &request);
     settings.save(&data.join("settings.json"))?;
+    let _ = blenheim_core::privacy::sync_session_restore_preference(
+        &data.join("profile"),
+        &settings.profile_directory,
+        settings.restore_on_startup,
+    );
     let record = blenheim_core::install::InstallerFile::from_request(&request, blenheim_core::VERSION);
     record.save(&dirs.installer_ini())?;
     let banner = previous
@@ -565,6 +570,11 @@ pub(crate) fn perform_install(
     let mut settings = blenheim_core::settings::Settings::load(&settings_path).unwrap_or_default();
     blenheim_core::install::apply_quick_settings(&mut settings, &request);
     settings.save(&settings_path)?;
+    let _ = blenheim_core::privacy::sync_session_restore_preference(
+        &data.join("profile"),
+        &settings.profile_directory,
+        settings.restore_on_startup,
+    );
     let record = blenheim_core::install::InstallerFile::from_request(&request, blenheim_core::VERSION);
     record.save(&data.join("installer.ini"))?;
     progress(100, "Finished");

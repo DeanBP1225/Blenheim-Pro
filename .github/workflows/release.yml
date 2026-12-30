@@ -167,11 +167,12 @@ jobs:
 
             Formerly Doogle Pro.
 
-            ## What's new in 1.1.0
+            ## What's new in 1.2.0
 
-            - The browser is now Blenheim Pro. The Cavalier icon is unchanged.
-            - An existing Doogle Pro 1.0.7 or 1.0.8 install upgrades in place and keeps bookmarks, passwords, cookies, logins, extensions, and saved installer choices.
-            - After a Windows migration, open Default apps and click Set default for Blenheim Pro.
+            - More built-in themes, including Clean Light, Blenheim Chestnut, High Contrast, and Rich Purple.
+            - Get more themes in the Control Center installs extra themes from this repository after a SHA-256 check.
+            - Windows writes Continue where you left off into Chromium Preferences while the browser is closed.
+            - The updater uses DeanBP1225/Blenheim-Pro and still tries DeanBP1225/Doogle-Pro.
           files: |
             dist/BlenheimPro-*-Windows-Installer.zip
             dist/BlenheimPro-*-Windows-Portable.zip

@@ -6,23 +6,23 @@ Blenheim Pro is a privacy-first browser for Windows and Linux. A small Rust laun
 
 Formerly Doogle Pro.
 
-**Download Blenheim Pro 1.1.3:** [github.com/DeanBP1225/Doogle-Pro/releases/latest](https://github.com/DeanBP1225/Doogle-Pro/releases/latest)
+**Download Blenheim Pro 1.2.0:** [github.com/DeanBP1225/Blenheim-Pro/releases/latest](https://github.com/DeanBP1225/Blenheim-Pro/releases/latest)
 
 ## Which download should I pick?
 
 | Download | File | What to do |
 | --- | --- | --- |
-| **Windows installer (Recommended)** | `BlenheimPro-1.1.3-Windows-Installer.zip` | Unzip and run `BlenheimProSetup.exe`. |
-| **Windows portable** | `BlenheimPro-1.1.3-Windows-Portable.zip` | Unzip anywhere and run `BlenheimPro.exe`. |
-| **Linux installer (Recommended)** | `BlenheimPro-1.1.3-Linux-Installer.tar.gz` | Extract and run `./install.sh`. No root password. |
-| **Linux portable** | `BlenheimPro-1.1.3-Linux-Portable.tar.gz` | Extract anywhere and run `./BlenheimPro`. |
+| **Windows installer (Recommended)** | `BlenheimPro-1.2.0-Windows-Installer.zip` | Unzip and run `BlenheimProSetup.exe`. |
+| **Windows portable** | `BlenheimPro-1.2.0-Windows-Portable.zip` | Unzip anywhere and run `BlenheimPro.exe`. |
+| **Linux installer (Recommended)** | `BlenheimPro-1.2.0-Linux-Installer.tar.gz` | Extract and run `./install.sh`. No root password. |
+| **Linux portable** | `BlenheimPro-1.2.0-Linux-Portable.tar.gz` | Extract anywhere and run `./BlenheimPro`. |
 | **Checksums** | `SHA256SUMS.txt` | Verify the archives before you open them. |
 
-The 1.1.3 release also includes compatibility installer archives named `DooglePro-Installer-1.1.3-windows-x64.zip` and `DooglePro-Installer-1.1.3-linux-x86_64.tar.gz` so an existing Doogle Pro 1.0.7 or 1.0.8 install can find this update. Prefer the Blenheim Pro files above for a new download.
+The 1.2.0 release also includes compatibility installer archives named `DooglePro-Installer-1.2.0-windows-x64.zip` and `DooglePro-Installer-1.2.0-linux-x86_64.tar.gz` so an existing Doogle Pro 1.0.7 or 1.0.8 install can find this update. Prefer the Blenheim Pro files above for a new download.
 
 ## Install on Windows
 
-1. Download `BlenheimPro-1.1.3-Windows-Installer.zip` from the [latest release](https://github.com/DeanBP1225/Doogle-Pro/releases/latest).
+1. Download `BlenheimPro-1.2.0-Windows-Installer.zip` from the [latest release](https://github.com/DeanBP1225/Blenheim-Pro/releases/latest).
 2. Unzip it and run `BlenheimProSetup.exe`.
 3. The first time, choose the install folder, shortcuts, search engine, and password manager. Setup saves those choices in `%AppData%\BlenheimPro\installer.ini`.
 4. The first launch of Blenheim Pro downloads Ungoogled Chromium, checks its published SHA-256, and then opens the browser.
@@ -33,7 +33,7 @@ A portable zip can be unzipped anywhere. It contains a `BlenheimPro` folder. If 
 
 ## Install on Linux
 
-1. Download `BlenheimPro-1.1.3-Linux-Installer.tar.gz`.
+1. Download `BlenheimPro-1.2.0-Linux-Installer.tar.gz`.
 2. Extract it and run `./install.sh` from the `BlenheimPro` folder.
 3. Setup installs the program in `~/.local/share/BlenheimPro`, writes a `.desktop` file with `StartupWMClass=BlenheimPro`, and installs the Cavalier icon in the hicolor theme so a pinned GNOME dash icon stays the dog.
 4. Saved choices go in `~/.config/BlenheimPro/installer.ini`. A later `./install.sh` run does a Quick Upgrade with those settings.
@@ -48,9 +48,9 @@ The desktop entry sets `Terminal=false`, so launching from GNOME does not open a
 
 ## Upgrade
 
-Open **Check for Updates** in the Control Center, then **Download and install update**. About shows whether a Chromium update is downloaded, failed, or waiting for the next start. Blenheim Pro looks at [DeanBP1225/Doogle-Pro](https://github.com/DeanBP1225/Doogle-Pro/releases/latest), verifies `SHA256SUMS.txt` when the release includes it, and opens setup. If that GitHub repository is later renamed to `DeanBP1225/Blenheim-Pro`, the updater tries both names.
+Open **Check for Updates** in the Control Center, then **Download and install update**. About shows whether a Chromium update is downloaded, failed, or waiting for the next start. Blenheim Pro looks at [DeanBP1225/Blenheim-Pro](https://github.com/DeanBP1225/Blenheim-Pro/releases/latest), verifies `SHA256SUMS.txt` when the release includes it, and opens setup. The updater also tries the former `DeanBP1225/Doogle-Pro` name if the current repository does not answer. A saved `github_repo` value is rewritten only when it still equals that old default.
 
-On Windows, Welcome shows the version change, for example `Upgrade: v1.0.8 → v1.1.3`. **Quick Upgrade (use saved settings)** installs with the choices already saved in `installer.ini`. **Customize Options...** opens the options step. Browser import stays off unless you turn it on again.
+On Windows, Welcome shows the version change, for example `Upgrade: v1.1.3 → v1.2.0`. **Quick Upgrade (use saved settings)** installs with the choices already saved in `installer.ini`. **Customize Options...** opens the options step. Browser import stays off unless you turn it on again. An upgrade keeps the theme that was already selected.
 
 On Linux, the updater downloads the Linux installer tarball, checks `SHA256SUMS.txt`, and runs `BlenheimProSetup --upgrade --silent`. Saved `installer.ini` choices are reused. If the new launcher does not start, the previous install is restored.
 
@@ -62,16 +62,17 @@ Run the new installer, or use **Download and install update** from the old Doogl
 
 Blenheim Pro 1.1.3 also repairs a profile that 1.1.0 already moved. Bundled unpacked extensions keep stable ids, leftover uBlock Origin and Privacy Shield stores are moved onto those ids, and the old `DoogleHTML` file association keeps opening Blenheim Pro until you click **Set default**.
 
-By default Blenheim Pro continues where you left off, including permanent pinned tabs. The installer and Control Center can turn that off. Chromium Settings can still change On startup.
+By default Blenheim Pro continues where you left off, including permanent pinned tabs. The installer and Control Center can turn that off. Chromium Settings can still change On startup. On Windows and Linux, setup and launch write `session.restore_on_startup` into the profile Preferences while the browser is closed. That value is a normal preference, not a locked policy.
 
 Windows keeps the previous default-browser choice until you pick a new one. After a migration, setup opens **Default apps** for Blenheim Pro. Click **Set default** once. If that page does not open, go to Settings → Apps → Default apps → Blenheim Pro → Set default.
 
 ## Features
 
-- DuckDuckGo is the default search engine until you choose Brave Search, Startpage, Mojeek, or your own self-hosted SearXNG address. If configured, your SearXNG instance is used while it answers, and search falls back automatically when it's offline. Typing in the address bar uses that same search. The New Tab search box does too. The toolbar Home button opens Blenheim Pro's New Tab page.
+- DuckDuckGo is the default search engine until you choose Brave Search, Startpage, Mojeek, or their own self-hosted SearXNG address. If configured, their own SearXNG instance is used while it answers, and search falls back automatically when it's offline. Typing in the address bar uses that same search. The New Tab search box does too. The toolbar Home button opens Blenheim Pro's New Tab page.
 - Read-only import of bookmarks, extensions, and extension settings from Brave, Chrome, Chromium, Edge, Vivaldi, Opera, Firefox, and LibreWolf. The other browser's files are not changed.
 - Password manager choice: Blenheim's built-in manager, Bitwarden or Vaultwarden, and Proton Pass. On Windows the built-in manager can use Windows Hello or a PIN. On Linux it uses GNOME Keyring / libsecret when that service is running.
-- Themes, Memory Saver, and a local Control Center for updates, import, and diagnostics.
+- Built-in themes, including Clean Light, Blenheim Chestnut, High Contrast, Rose Pink, Lavender, Peach Coral, Mint Pastel, Rose Gold, and Rich Purple, plus BOB HUD Dark and Blenheim Midnight. **Get more themes** in the Control Center lists extra themes from the `themes` folder in this repository, checks each download with SHA-256, and installs one in a click. If the PC is offline, that button says so and leaves the current theme alone.
+- Memory Saver, and a local Control Center for updates, import, and diagnostics.
 - Permanently pinned tabs stay on the left. Refreshing one does not open a second copy.
 - Developer mode for extensions is on by default. Clear Feed stays off until you opt in.
 - Uninstall removes the program and shortcuts and keeps the profile.

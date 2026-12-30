@@ -12,6 +12,14 @@ pub enum ThemeId {
     BobHudDark,
     BlenheimMidnight,
     CleanLight,
+    BlenheimChestnut,
+    HighContrast,
+    RosePink,
+    Lavender,
+    PeachCoral,
+    MintPastel,
+    RoseGold,
+    RichPurple,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,11 +48,28 @@ pub struct ThemePack {
     pub colors: ThemeColors,
 }
 
+#[derive(Debug, Clone)]
+pub struct InstalledTheme {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub colors: ThemeColors,
+    pub extra: bool,
+}
+
 pub fn parse_theme_id(value: &str) -> Option<ThemeId> {
     match value.trim() {
         "bob-hud-dark" => Some(ThemeId::BobHudDark),
         "blenheim-midnight" | "doogle-midnight" => Some(ThemeId::BlenheimMidnight),
         "clean-light" => Some(ThemeId::CleanLight),
+        "blenheim-chestnut" => Some(ThemeId::BlenheimChestnut),
+        "high-contrast" => Some(ThemeId::HighContrast),
+        "rose-pink" => Some(ThemeId::RosePink),
+        "lavender" => Some(ThemeId::Lavender),
+        "peach-coral" => Some(ThemeId::PeachCoral),
+        "mint-pastel" => Some(ThemeId::MintPastel),
+        "rose-gold" => Some(ThemeId::RoseGold),
+        "rich-purple" => Some(ThemeId::RichPurple),
         _ => None,
     }
 }
@@ -60,11 +85,15 @@ pub fn builtin_themes() -> &'static [ThemePack] {
     &BUILTIN_THEMES
 }
 
+pub fn builtin_theme_ids() -> Vec<&'static str> {
+    builtin_themes().iter().map(|theme| theme.id).collect()
+}
+
 const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
     Rgb(r, g, b)
 }
 
-static BUILTIN_THEMES: [ThemePack; 3] = [
+static BUILTIN_THEMES: [ThemePack; 11] = [
     ThemePack {
         id: "bob-hud-dark",
         name: "BOB HUD Dark",
@@ -119,29 +148,176 @@ static BUILTIN_THEMES: [ThemePack; 3] = [
             omnibox_text: rgb(15, 23, 42),
         },
     },
+    ThemePack {
+        id: "blenheim-chestnut",
+        name: "Blenheim Chestnut",
+        description: "Chestnut frame with warm cream toolbar and new tab page.",
+        colors: ThemeColors {
+            frame: rgb(92, 48, 32),
+            frame_inactive: rgb(110, 62, 42),
+            toolbar: rgb(255, 248, 240),
+            tab_text: rgb(62, 32, 20),
+            tab_background_text: rgb(255, 244, 230),
+            bookmark_text: rgb(62, 32, 20),
+            ntp_background: rgb(255, 248, 240),
+            ntp_text: rgb(62, 32, 20),
+            button_background: rgb(140, 68, 36),
+            omnibox_background: rgb(255, 255, 255),
+            omnibox_text: rgb(62, 32, 20),
+        },
+    },
+    ThemePack {
+        id: "high-contrast",
+        name: "High Contrast",
+        description: "Black chrome, white text, and a yellow accent.",
+        colors: ThemeColors {
+            frame: rgb(0, 0, 0),
+            frame_inactive: rgb(0, 0, 0),
+            toolbar: rgb(0, 0, 0),
+            tab_text: rgb(255, 255, 255),
+            tab_background_text: rgb(255, 255, 0),
+            bookmark_text: rgb(255, 255, 255),
+            ntp_background: rgb(0, 0, 0),
+            ntp_text: rgb(255, 255, 255),
+            button_background: rgb(255, 255, 0),
+            omnibox_background: rgb(0, 0, 0),
+            omnibox_text: rgb(255, 255, 0),
+        },
+    },
+    ThemePack {
+        id: "rose-pink",
+        name: "Rose Pink",
+        description: "Soft blush chrome with deep rose text.",
+        colors: ThemeColors {
+            frame: rgb(255, 214, 224),
+            frame_inactive: rgb(255, 228, 234),
+            toolbar: rgb(255, 245, 247),
+            tab_text: rgb(88, 24, 48),
+            tab_background_text: rgb(96, 28, 52),
+            bookmark_text: rgb(88, 24, 48),
+            ntp_background: rgb(255, 240, 243),
+            ntp_text: rgb(88, 24, 48),
+            button_background: rgb(176, 48, 96),
+            omnibox_background: rgb(255, 255, 255),
+            omnibox_text: rgb(88, 24, 48),
+        },
+    },
+    ThemePack {
+        id: "lavender",
+        name: "Lavender",
+        description: "Light lavender chrome with deep violet text.",
+        colors: ThemeColors {
+            frame: rgb(220, 210, 240),
+            frame_inactive: rgb(232, 224, 246),
+            toolbar: rgb(248, 244, 255),
+            tab_text: rgb(48, 32, 84),
+            tab_background_text: rgb(56, 40, 96),
+            bookmark_text: rgb(48, 32, 84),
+            ntp_background: rgb(244, 240, 252),
+            ntp_text: rgb(48, 32, 84),
+            button_background: rgb(108, 76, 168),
+            omnibox_background: rgb(255, 255, 255),
+            omnibox_text: rgb(48, 32, 84),
+        },
+    },
+    ThemePack {
+        id: "peach-coral",
+        name: "Peach Coral",
+        description: "Warm peach chrome with coral accents.",
+        colors: ThemeColors {
+            frame: rgb(255, 214, 196),
+            frame_inactive: rgb(255, 228, 214),
+            toolbar: rgb(255, 244, 236),
+            tab_text: rgb(92, 36, 24),
+            tab_background_text: rgb(104, 40, 28),
+            bookmark_text: rgb(92, 36, 24),
+            ntp_background: rgb(255, 240, 230),
+            ntp_text: rgb(92, 36, 24),
+            button_background: rgb(196, 78, 48),
+            omnibox_background: rgb(255, 255, 255),
+            omnibox_text: rgb(92, 36, 24),
+        },
+    },
+    ThemePack {
+        id: "mint-pastel",
+        name: "Mint Pastel",
+        description: "Pale mint chrome with deep green text.",
+        colors: ThemeColors {
+            frame: rgb(206, 236, 222),
+            frame_inactive: rgb(222, 244, 232),
+            toolbar: rgb(240, 252, 246),
+            tab_text: rgb(16, 60, 48),
+            tab_background_text: rgb(20, 68, 54),
+            bookmark_text: rgb(16, 60, 48),
+            ntp_background: rgb(236, 250, 242),
+            ntp_text: rgb(16, 60, 48),
+            button_background: rgb(24, 120, 96),
+            omnibox_background: rgb(255, 255, 255),
+            omnibox_text: rgb(16, 60, 48),
+        },
+    },
+    ThemePack {
+        id: "rose-gold",
+        name: "Rose Gold",
+        description: "Warm rose-gold frame with cream toolbar.",
+        colors: ThemeColors {
+            frame: rgb(214, 168, 150),
+            frame_inactive: rgb(226, 186, 170),
+            toolbar: rgb(255, 242, 234),
+            tab_text: rgb(72, 36, 32),
+            tab_background_text: rgb(72, 32, 28),
+            bookmark_text: rgb(72, 36, 32),
+            ntp_background: rgb(255, 244, 236),
+            ntp_text: rgb(72, 36, 32),
+            button_background: rgb(164, 92, 74),
+            omnibox_background: rgb(255, 255, 255),
+            omnibox_text: rgb(72, 36, 32),
+        },
+    },
+    ThemePack {
+        id: "rich-purple",
+        name: "Rich Purple",
+        description: "Deep plum and violet chrome, darker than Lavender.",
+        colors: ThemeColors {
+            frame: rgb(36, 12, 52),
+            frame_inactive: rgb(46, 16, 64),
+            toolbar: rgb(52, 18, 72),
+            tab_text: rgb(248, 236, 255),
+            tab_background_text: rgb(226, 196, 245),
+            bookmark_text: rgb(236, 214, 255),
+            ntp_background: rgb(26, 8, 40),
+            ntp_text: rgb(248, 236, 255),
+            button_background: rgb(168, 85, 247),
+            omnibox_background: rgb(42, 14, 60),
+            omnibox_text: rgb(248, 236, 255),
+        },
+    },
 ];
 
 pub fn theme_manifest(theme: &ThemePack) -> Value {
-    let c = &theme.colors;
+    theme_manifest_parts(theme.id, theme.name, theme.description, &theme.colors)
+}
+
+pub fn theme_manifest_parts(id: &str, name: &str, description: &str, colors: &ThemeColors) -> Value {
     json!({
         "manifest_version": 3,
-        "name": theme.name,
+        "name": name,
         "version": "1.0.0",
-        "description": theme.description,
-        "key": crate::extkeys::theme_key(theme.id).unwrap_or(""),
+        "description": description,
+        "key": crate::extkeys::theme_key(id).unwrap_or(""),
         "theme": {
             "colors": {
-                "frame": rgb_array(c.frame),
-                "frame_inactive": rgb_array(c.frame_inactive),
-                "toolbar": rgb_array(c.toolbar),
-                "tab_text": rgb_array(c.tab_text),
-                "tab_background_text": rgb_array(c.tab_background_text),
-                "bookmark_text": rgb_array(c.bookmark_text),
-                "ntp_background": rgb_array(c.ntp_background),
-                "ntp_text": rgb_array(c.ntp_text),
-                "button_background": rgb_array(c.button_background),
-                "omnibox_background": rgb_array(c.omnibox_background),
-                "omnibox_text": rgb_array(c.omnibox_text)
+                "frame": rgb_array(colors.frame),
+                "frame_inactive": rgb_array(colors.frame_inactive),
+                "toolbar": rgb_array(colors.toolbar),
+                "tab_text": rgb_array(colors.tab_text),
+                "tab_background_text": rgb_array(colors.tab_background_text),
+                "bookmark_text": rgb_array(colors.bookmark_text),
+                "ntp_background": rgb_array(colors.ntp_background),
+                "ntp_text": rgb_array(colors.ntp_text),
+                "button_background": rgb_array(colors.button_background),
+                "omnibox_background": rgb_array(colors.omnibox_background),
+                "omnibox_text": rgb_array(colors.omnibox_text)
             },
             "properties": {
                 "ntp_background_alignment": "center",
@@ -197,6 +373,183 @@ pub fn theme_live_json(theme: &ThemePack) -> Value {
     })
 }
 
+pub fn installed_theme_live_json(theme: &InstalledTheme) -> Value {
+    json!({
+        "id": theme.id,
+        "name": theme.name,
+        "description": theme.description,
+        "frame": rgb_hex(theme.colors.frame),
+        "toolbar": rgb_hex(theme.colors.toolbar),
+        "accent": rgb_hex(theme.colors.button_background),
+        "text": rgb_hex(theme.colors.tab_text),
+        "ntp": rgb_hex(theme.colors.ntp_background),
+        "extra": theme.extra
+    })
+}
+
+pub fn available_themes(root: &Path) -> Vec<InstalledTheme> {
+    let mut themes: Vec<InstalledTheme> = builtin_themes()
+        .iter()
+        .map(|theme| InstalledTheme {
+            id: theme.id.to_string(),
+            name: theme.name.to_string(),
+            description: theme.description.to_string(),
+            colors: theme.colors,
+            extra: false,
+        })
+        .collect();
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let id = entry.file_name().to_string_lossy().to_string();
+            if id == "switcher" || parse_theme_id(&id).is_some() {
+                continue;
+            }
+            if let Some(theme) = load_installed_theme(&entry.path(), &id) {
+                themes.push(theme);
+            }
+        }
+    }
+    themes
+}
+
+pub fn resolve_theme(root: &Path, theme_id: &str) -> InstalledTheme {
+    let wanted = theme_id.trim();
+    if let Some(id) = parse_theme_id(wanted) {
+        let theme = theme_by_id(id);
+        return InstalledTheme {
+            id: theme.id.to_string(),
+            name: theme.name.to_string(),
+            description: theme.description.to_string(),
+            colors: theme.colors,
+            extra: false,
+        };
+    }
+    if theme_id_is_safe(wanted) {
+        if let Some(theme) = load_installed_theme(&root.join(wanted), wanted) {
+            return theme;
+        }
+    }
+    let fallback = theme_by_id(ThemeId::BobHudDark);
+    InstalledTheme {
+        id: fallback.id.to_string(),
+        name: fallback.name.to_string(),
+        description: fallback.description.to_string(),
+        colors: fallback.colors,
+        extra: false,
+    }
+}
+
+pub fn theme_is_selectable(root: &Path, theme_id: &str) -> bool {
+    parse_theme_id(theme_id).is_some()
+        || (theme_id_is_safe(theme_id) && root.join(theme_id).join("manifest.json").is_file())
+}
+
+pub fn theme_id_is_safe(theme_id: &str) -> bool {
+    let id = theme_id.trim();
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+        && !id.starts_with('-')
+        && !id.ends_with('-')
+}
+
+pub fn load_installed_theme(dir: &Path, id: &str) -> Option<InstalledTheme> {
+    let text = fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let colors = colors_from_manifest(&value)?;
+    Some(InstalledTheme {
+        id: id.to_string(),
+        name: value
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(id)
+            .to_string(),
+        description: value
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        colors,
+        extra: parse_theme_id(id).is_none(),
+    })
+}
+
+fn colors_from_manifest(value: &Value) -> Option<ThemeColors> {
+    let colors = value.get("theme")?.get("colors")?;
+    Some(ThemeColors {
+        frame: rgb_from_value(colors.get("frame")?)?,
+        frame_inactive: rgb_from_value(colors.get("frame_inactive").or_else(|| colors.get("frame"))?)?,
+        toolbar: rgb_from_value(colors.get("toolbar")?)?,
+        tab_text: rgb_from_value(colors.get("tab_text")?)?,
+        tab_background_text: rgb_from_value(colors.get("tab_background_text")?)?,
+        bookmark_text: rgb_from_value(colors.get("bookmark_text")?)?,
+        ntp_background: rgb_from_value(colors.get("ntp_background")?)?,
+        ntp_text: rgb_from_value(colors.get("ntp_text")?)?,
+        button_background: rgb_from_value(colors.get("button_background")?)?,
+        omnibox_background: rgb_from_value(colors.get("omnibox_background")?)?,
+        omnibox_text: rgb_from_value(colors.get("omnibox_text")?)?,
+    })
+}
+
+fn rgb_from_value(value: &Value) -> Option<Rgb> {
+    let parts = value.as_array()?;
+    if parts.len() < 3 {
+        return None;
+    }
+    Some(Rgb(
+        parts[0].as_u64()? as u8,
+        parts[1].as_u64()? as u8,
+        parts[2].as_u64()? as u8,
+    ))
+}
+
+fn channel_luminance(channel: u8) -> f64 {
+    let value = f64::from(channel) / 255.0;
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+pub fn relative_luminance(color: Rgb) -> f64 {
+    0.2126 * channel_luminance(color.0)
+        + 0.7152 * channel_luminance(color.1)
+        + 0.0722 * channel_luminance(color.2)
+}
+
+pub fn contrast_ratio(left: Rgb, right: Rgb) -> f64 {
+    let first = relative_luminance(left);
+    let second = relative_luminance(right);
+    let lighter = first.max(second);
+    let darker = first.min(second);
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+pub fn theme_contrast_pairs(colors: &ThemeColors) -> [(&'static str, Rgb, Rgb); 5] {
+    [
+        ("tab text on toolbar", colors.tab_text, colors.toolbar),
+        (
+            "inactive tab text on frame",
+            colors.tab_background_text,
+            colors.frame,
+        ),
+        ("bookmark text on toolbar", colors.bookmark_text, colors.toolbar),
+        (
+            "new tab text on new tab background",
+            colors.ntp_text,
+            colors.ntp_background,
+        ),
+        (
+            "omnibox text on omnibox background",
+            colors.omnibox_text,
+            colors.omnibox_background,
+        ),
+    ]
+}
+
 pub fn write_switcher(dir: &Path, port: u16) -> Result<PathBuf, String> {
     fs::create_dir_all(dir).map_err(|err| err.to_string())?;
     write_json(
@@ -222,7 +575,7 @@ async function tick() {{
     if (!data || !data.name || data.name === seen) return;
     seen = data.name;
     const all = await chrome.management.getAll();
-    const themes = all.filter((item) => item.type === "theme" || item.name === "BOB HUD Dark" || item.name === "Blenheim Midnight" || item.name === "Clean Light");
+    const themes = all.filter((item) => item.type === "theme");
     const wanted = themes.find((item) => item.name === data.name);
     let applied = false;
     let detail = "Chromium did not list a matching theme extension yet.";
@@ -265,9 +618,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn three_themes_have_the_requested_palettes() {
+    fn builtin_themes_keep_existing_ids_and_add_the_new_pack() {
         let themes = builtin_themes();
-        assert_eq!(themes.len(), 3);
+        assert_eq!(themes.len(), 11);
         let bob = theme_by_id(ThemeId::BobHudDark);
         assert_eq!(bob.name, "BOB HUD Dark");
         assert!(bob.colors.frame.0 + bob.colors.frame.1 + bob.colors.frame.2 < 120);
@@ -279,23 +632,45 @@ mod tests {
         let light = theme_by_id(ThemeId::CleanLight);
         assert_eq!(light.colors.toolbar, Rgb(255, 255, 255));
         assert!(light.colors.tab_text.0 < 40);
+        let chestnut = theme_by_id(ThemeId::BlenheimChestnut);
+        assert!(chestnut.colors.frame.0 > chestnut.colors.frame.2);
+        assert!(chestnut.colors.toolbar.0 > 240);
+        let purple = theme_by_id(ThemeId::RichPurple);
+        let lavender = theme_by_id(ThemeId::Lavender);
+        let purple_sum = u16::from(purple.colors.frame.0)
+            + u16::from(purple.colors.frame.1)
+            + u16::from(purple.colors.frame.2);
+        let lavender_sum = u16::from(lavender.colors.frame.0)
+            + u16::from(lavender.colors.frame.1)
+            + u16::from(lavender.colors.frame.2);
+        assert!(purple_sum < 120);
+        assert!(lavender_sum > 600);
+        assert_ne!(purple.colors.frame, lavender.colors.frame);
         let manifest = theme_manifest(bob);
         assert_eq!(manifest["manifest_version"], 3);
         assert_eq!(manifest["theme"]["colors"]["frame"][0], 11);
         assert!(!manifest.to_string().contains("http"));
         let dir = crate::util::test_dir("themes");
         let installed = install_builtin_themes(&dir).unwrap();
-        assert_eq!(installed.len(), 3);
-        assert!(dir.join("bob-hud-dark").join("manifest.json").is_file());
-        assert!(dir.join("blenheim-midnight").join("manifest.json").is_file());
-        assert!(dir.join("clean-light").join("manifest.json").is_file());
+        assert_eq!(installed.len(), 11);
+        for id in builtin_theme_ids() {
+            assert!(dir.join(id).join("manifest.json").is_file(), "{id}");
+            let text = fs::read_to_string(dir.join(id).join("manifest.json")).unwrap();
+            let value: Value = serde_json::from_str(&text).unwrap();
+            let key = value["key"].as_str().unwrap();
+            assert!(!key.is_empty(), "{id} needs a fixed manifest key");
+            let extension_id = crate::extid::chromium_id_for_manifest_key(key).unwrap();
+            assert_eq!(extension_id.len(), 32);
+        }
         assert!(parse_theme_id("nope").is_none());
+        assert_eq!(parse_theme_id("doogle-midnight"), Some(ThemeId::BlenheimMidnight));
         let switcher = write_switcher(&dir.join("switcher"), 47331).unwrap();
         let manifest = fs::read_to_string(switcher.join("manifest.json")).unwrap();
         assert!(manifest.contains("management"));
         let script = fs::read_to_string(switcher.join("background.js")).unwrap();
         assert!(script.contains("setEnabled"));
         assert!(script.contains("47331"));
+        assert!(script.contains("item.type === \"theme\""));
         assert!(!switcher.join("popup.html").exists());
         for entry in fs::read_dir(&switcher).unwrap().flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
@@ -306,5 +681,43 @@ mod tests {
         }
         assert!(toolbar_theme_explanation().contains("immediately"));
         assert!(toolbar_theme_explanation().contains("next time"));
+    }
+
+    #[test]
+    fn builtin_theme_text_meets_contrast_targets() {
+        for theme in builtin_themes() {
+            let minimum = if theme.id == "high-contrast" { 7.0 } else { 4.5 };
+            for (label, foreground, background) in theme_contrast_pairs(&theme.colors) {
+                let ratio = contrast_ratio(foreground, background);
+                assert!(
+                    ratio + 0.01 >= minimum,
+                    "{} {label} contrast {ratio:.2} is below {minimum}",
+                    theme.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn existing_theme_keys_keep_their_published_ids() {
+        assert_eq!(
+            crate::extid::chromium_id_for_manifest_key(crate::extkeys::THEME_BOB_HUD_DARK_KEY)
+                .as_deref(),
+            Some("acblonnkagkcbglhabfeipdabpdblmep")
+        );
+        assert_eq!(
+            crate::extid::chromium_id_for_manifest_key(crate::extkeys::THEME_BLENHEIM_MIDNIGHT_KEY)
+                .as_deref(),
+            Some("dhaibdgphbjjingbbacjaaceficdmdbh")
+        );
+        assert_eq!(
+            crate::extid::chromium_id_for_manifest_key(crate::extkeys::THEME_CLEAN_LIGHT_KEY)
+                .as_deref(),
+            Some("omcnhiajnckadajanbbngojbmfeceeig")
+        );
+        assert_eq!(
+            crate::extid::chromium_id_for_manifest_key(crate::extkeys::THEME_SWITCHER_KEY).as_deref(),
+            Some(crate::extkeys::THEME_SWITCHER_ID)
+        );
     }
 }

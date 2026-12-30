@@ -121,7 +121,7 @@
         <div class="row">
           <button class="primary" id="about-check" type="button">Check for Updates</button>
           <button id="about-install" type="button">Download and install update</button>
-          <a class="pill" href="https://github.com/DeanBP1225/Doogle-Pro/releases">GitHub Releases</a>
+          <a class="pill" href="https://github.com/DeanBP1225/Blenheim-Pro/releases">GitHub Releases</a>
         </div>
         <p class="sub" id="about-update">Up to date, an available update, or an error shows here.</p>
         <label class="check"><input id="clear-feed" type="checkbox"> Install Clear Feed (distraction-free feeds)</label>
@@ -130,18 +130,18 @@
       </section>
       <section>
         <h2>Search</h2>
-        <p class="sub">DuckDuckGo is ready on every PC. Brave Search, Startpage, and Mojeek are independent of Google and Microsoft. If configured, your self-hosted SearXNG instance is used while it answers, and search falls back automatically when it's offline.</p>
+        <p class="sub">DuckDuckGo is ready on every PC. Brave Search, Startpage, and Mojeek are independent of Google and Microsoft. If configured, their own self-hosted SearXNG instance is used while it answers, and search falls back automatically when it's offline.</p>
         <label for="engine">Search engine</label>
         <select id="engine">
           <option value="duckduckgo">DuckDuckGo</option>
           <option value="brave">Brave Search</option>
-          <option value="searxng">Your own SearXNG</option>
+          <option value="searxng">Their own SearXNG</option>
           <option value="startpage">Startpage</option>
           <option value="mojeek">Mojeek</option>
         </select>
-        <label for="searx">Your SearXNG URL</label>
+        <label for="searx">Their own SearXNG URL</label>
         <input id="searx" type="text" placeholder="https://search.example" autocomplete="off" spellcheck="false">
-        <label for="fallback">Fallback if your SearXNG is offline</label>
+        <label for="fallback">Fallback if their own SearXNG is offline</label>
         <select id="fallback">
           <option value="duckduckgo">DuckDuckGo</option>
           <option value="brave">Brave Search</option>
@@ -153,6 +153,11 @@
       <section style="margin-top:14px">
         <h2>Theme</h2>
         <div class="themes" id="themes"></div>
+        <div class="row">
+          <button id="more-themes" type="button">Get more themes</button>
+        </div>
+        <div id="theme-catalog" class="themes" style="margin-top:10px"></div>
+        <p class="sub" id="theme-catalog-note"></p>
         <p class="sub" id="theme-note">Blenheim pages change as soon as you click. The tab strip updates when Chromium accepts the theme extension, without closing tabs. If this build keeps that theme locked, the tab strip matches on the next start.</p>
       </section>
       <section style="margin-top:14px">
@@ -177,7 +182,7 @@
         <h2>Updates</h2>
         <p class="sub">Set the GitHub repository that publishes Blenheim Pro, then check and install from inside the browser. The download is checked against SHA256SUMS when the release includes one, then Blenheim Pro Setup opens ready to upgrade.</p>
         <label for="repo">GitHub repository</label>
-        <input id="repo" type="text" placeholder="DeanBP1225/Doogle-Pro" spellcheck="false">
+        <input id="repo" type="text" placeholder="DeanBP1225/Blenheim-Pro" spellcheck="false">
         <p id="update-summary" class="sub"></p>
         <progress id="update-bar" max="100" value="0" style="width:100%"></progress>
         <p id="update-detail" class="sub"></p>
@@ -399,7 +404,7 @@
       const appState = update.app ? update.app.state : "up_to_date";
       const appLabel = appState === "not_configured" || appState === "unknown" ? "up_to_date" : appState;
       document.getElementById("update-summary").textContent = "Engine: " + engineState + ". Blenheim Pro update: " + appLabel + ".";
-      document.getElementById("repo").value = status.github_repo || "DeanBP1225/Doogle-Pro";
+      document.getElementById("repo").value = status.github_repo || "DeanBP1225/Blenheim-Pro";
       document.getElementById("welcome-guard").checked = status.suppress_extension_welcome !== false;
       const active = (status.themes || []).find(function (theme) { return theme.id === status.theme; });
       applyPalette(active);
@@ -536,6 +541,48 @@
         .catch(function (err) { say(err.message, "error"); });
     });
     document.getElementById("theme-note").insertAdjacentHTML("beforeend", " <a id=\"welcome-link\" href=\"/welcome\">Open the welcome wizard</a>.");
+    document.getElementById("more-themes").addEventListener("click", function () {
+      const note = document.getElementById("theme-catalog-note");
+      const catalog = document.getElementById("theme-catalog");
+      note.textContent = "Looking up extra themes…";
+      catalog.textContent = "";
+      api("/api/themes/catalog").then(function (data) {
+        const themes = data.themes || [];
+        if (!themes.length) {
+          note.textContent = "No extra themes are listed right now.";
+          return;
+        }
+        note.textContent = "Each download is checked with SHA-256. Nothing about you is sent.";
+        themes.forEach(function (theme) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "swatch";
+          const name = document.createElement("strong");
+          name.textContent = theme.name;
+          const desc = document.createElement("span");
+          desc.textContent = theme.installed ? "Installed. Click a theme above to use it." : (theme.description || "Install this theme");
+          button.appendChild(name);
+          button.appendChild(desc);
+          button.addEventListener("click", function () {
+            if (theme.installed) {
+              say(theme.name + " is already installed.", "ok");
+              return;
+            }
+            say("Installing " + theme.name + "…");
+            api("/api/themes/install", { method: "POST", body: JSON.stringify({ id: theme.id }) })
+              .then(function (result) {
+                say(result.message || (theme.name + " is installed."), "ok");
+                return refresh();
+              })
+              .catch(function (err) { say(err.message, "error"); });
+          });
+          catalog.appendChild(button);
+        });
+      }).catch(function (err) {
+        note.textContent = err.message;
+        say(err.message, "error");
+      });
+    });
     function renderList(id, items, removePath, field) {
       const list = document.getElementById(id);
       list.textContent = "";

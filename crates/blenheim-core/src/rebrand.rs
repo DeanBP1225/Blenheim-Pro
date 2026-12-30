@@ -21,8 +21,10 @@ pub const LEGACY_HTML_PROGID: &str = "DoogleHTML";
 pub const DEFAULT_APPS_SETTINGS_URL: &str =
     "ms-settings:defaultapps?registeredAppUser=Blenheim%20Pro";
 
-pub const GITHUB_REPO: &str = "DeanBP1225/Doogle-Pro";
-pub const GITHUB_REPO_AFTER_RENAME: &str = "DeanBP1225/Blenheim-Pro";
+pub const GITHUB_REPO: &str = "DeanBP1225/Blenheim-Pro";
+pub const GITHUB_REPO_LEGACY: &str = "DeanBP1225/Doogle-Pro";
+/// Previous constant name kept so older comments and tests can still refer to the rename.
+pub const GITHUB_REPO_AFTER_RENAME: &str = GITHUB_REPO;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelocateOutcome {
@@ -44,11 +46,11 @@ pub fn github_repo_candidates(configured: &str) -> Vec<String> {
     let configured = configured.trim().trim_matches('/');
     if configured.is_empty()
         || configured.eq_ignore_ascii_case(GITHUB_REPO)
-        || configured.eq_ignore_ascii_case(GITHUB_REPO_AFTER_RENAME)
+        || configured.eq_ignore_ascii_case(GITHUB_REPO_LEGACY)
     {
         return vec![
             GITHUB_REPO.to_string(),
-            GITHUB_REPO_AFTER_RENAME.to_string(),
+            GITHUB_REPO_LEGACY.to_string(),
         ];
     }
     vec![configured.to_string()]
@@ -720,10 +722,11 @@ mod tests {
     #[test]
     fn github_candidates_cover_the_current_and_future_repo_slugs() {
         let current = github_repo_candidates(GITHUB_REPO);
-        assert!(current.iter().any(|repo| repo == GITHUB_REPO));
-        assert!(current.iter().any(|repo| repo == GITHUB_REPO_AFTER_RENAME));
-        let future = github_repo_candidates(GITHUB_REPO_AFTER_RENAME);
-        assert!(future.iter().any(|repo| repo == GITHUB_REPO_AFTER_RENAME));
+        assert_eq!(current.first().map(String::as_str), Some(GITHUB_REPO));
+        assert!(current.iter().any(|repo| repo == GITHUB_REPO_LEGACY));
+        let legacy = github_repo_candidates(GITHUB_REPO_LEGACY);
+        assert_eq!(legacy.first().map(String::as_str), Some(GITHUB_REPO));
+        assert!(legacy.iter().any(|repo| repo == GITHUB_REPO_LEGACY));
         let fork = github_repo_candidates("someone/fork");
         assert_eq!(fork, vec!["someone/fork".to_string()]);
     }
