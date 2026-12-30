@@ -56,6 +56,14 @@ fn run_inner() -> Result<i32, String> {
     let exe_dir = paths::exe_directory();
     if !exe_dir.join("portable").is_file() && cli.data_dir.is_none() {
         let _ = crate::rebrand::migrate_current_user();
+        let _ = crate::extmigrate::repair_data_root(&paths::resolve_data_root(
+            cli.data_dir.as_deref(),
+            &exe_dir,
+            std::env::var_os("BLENHEIM_PRO_HOME")
+                .or_else(|| std::env::var_os("DOOGLE_PRO_HOME"))
+                .map(PathBuf::from)
+                .as_deref(),
+        ));
     }
     let env_home = std::env::var_os("BLENHEIM_PRO_HOME")
         .or_else(|| std::env::var_os("DOOGLE_PRO_HOME"))
@@ -548,6 +556,8 @@ pub fn build_launch_plan(
     themes::install_builtin_themes(&layout.themes_root())?;
     themes::write_switcher(&layout.themes_root().join("switcher"), port)?;
     crate::shield::write_extension(&layout.extensions_root().join("privacy-shield"), port)?;
+    let _ = crate::extkeys::stamp_bundled_keys(&layout.root);
+    let _ = crate::extmigrate::repair_data_root(&layout.root);
     if settings.clear_feed {
         let _ = crate::clearfeed::install(&layout.extensions_root().join("clear-feed"));
     }

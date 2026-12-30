@@ -6,23 +6,23 @@ Blenheim Pro is a privacy-first browser for Windows and Linux. A small Rust laun
 
 Formerly Doogle Pro.
 
-**Download Blenheim Pro 1.1.0:** [github.com/DeanBP1225/Doogle-Pro/releases/latest](https://github.com/DeanBP1225/Doogle-Pro/releases/latest)
+**Download Blenheim Pro 1.1.1:** [github.com/DeanBP1225/Doogle-Pro/releases/latest](https://github.com/DeanBP1225/Doogle-Pro/releases/latest)
 
 ## Which download should I pick?
 
 | Download | File | What to do |
 | --- | --- | --- |
-| **Windows installer (Recommended)** | `BlenheimPro-1.1.0-Windows-Installer.zip` | Unzip and run `BlenheimProSetup.exe`. |
-| **Windows portable** | `BlenheimPro-1.1.0-Windows-Portable.zip` | Unzip anywhere and run `BlenheimPro.exe`. |
-| **Linux installer (Recommended)** | `BlenheimPro-1.1.0-Linux-Installer.tar.gz` | Extract and run `./install.sh`. No root password. |
-| **Linux portable** | `BlenheimPro-1.1.0-Linux-Portable.tar.gz` | Extract anywhere and run `./BlenheimPro`. |
+| **Windows installer (Recommended)** | `BlenheimPro-1.1.1-Windows-Installer.zip` | Unzip and run `BlenheimProSetup.exe`. |
+| **Windows portable** | `BlenheimPro-1.1.1-Windows-Portable.zip` | Unzip anywhere and run `BlenheimPro.exe`. |
+| **Linux installer (Recommended)** | `BlenheimPro-1.1.1-Linux-Installer.tar.gz` | Extract and run `./install.sh`. No root password. |
+| **Linux portable** | `BlenheimPro-1.1.1-Linux-Portable.tar.gz` | Extract anywhere and run `./BlenheimPro`. |
 | **Checksums** | `SHA256SUMS.txt` | Verify the archives before you open them. |
 
-The 1.1.0 release also includes compatibility installer archives named `DooglePro-Installer-1.1.0-windows-x64.zip` and `DooglePro-Installer-1.1.0-linux-x86_64.tar.gz` so an existing Doogle Pro 1.0.7 or 1.0.8 install can find this update. Prefer the Blenheim Pro files above for a new download.
+The 1.1.1 release also includes compatibility installer archives named `DooglePro-Installer-1.1.1-windows-x64.zip` and `DooglePro-Installer-1.1.1-linux-x86_64.tar.gz` so an existing Doogle Pro 1.0.7 or 1.0.8 install can find this update. Prefer the Blenheim Pro files above for a new download.
 
 ## Install on Windows
 
-1. Download `BlenheimPro-1.1.0-Windows-Installer.zip` from the [latest release](https://github.com/DeanBP1225/Doogle-Pro/releases/latest).
+1. Download `BlenheimPro-1.1.1-Windows-Installer.zip` from the [latest release](https://github.com/DeanBP1225/Doogle-Pro/releases/latest).
 2. Unzip it and run `BlenheimProSetup.exe`.
 3. The first time, choose the install folder, shortcuts, search engine, and password manager. Setup saves those choices in `%AppData%\BlenheimPro\installer.ini`.
 4. The first launch of Blenheim Pro downloads Ungoogled Chromium, checks its published SHA-256, and then opens the browser.
@@ -33,7 +33,7 @@ A portable zip can be unzipped anywhere. It contains a `BlenheimPro` folder. If 
 
 ## Install on Linux
 
-1. Download `BlenheimPro-1.1.0-Linux-Installer.tar.gz`.
+1. Download `BlenheimPro-1.1.1-Linux-Installer.tar.gz`.
 2. Extract it and run `./install.sh` from the `BlenheimPro` folder.
 3. Setup installs the program in `~/.local/share/BlenheimPro`, writes a `.desktop` file with `StartupWMClass=BlenheimPro`, and installs the Cavalier icon in the hicolor theme so a pinned GNOME dash icon stays the dog.
 4. Saved choices go in `~/.config/BlenheimPro/installer.ini`. A later `./install.sh` run does a Quick Upgrade with those settings.
@@ -50,7 +50,7 @@ The desktop entry sets `Terminal=false`, so launching from GNOME does not open a
 
 Open **Check for Updates** in the Control Center, then **Download and install update**. About shows whether a Chromium update is downloaded, failed, or waiting for the next start. Blenheim Pro looks at [DeanBP1225/Doogle-Pro](https://github.com/DeanBP1225/Doogle-Pro/releases/latest), verifies `SHA256SUMS.txt` when the release includes it, and opens setup. If that GitHub repository is later renamed to `DeanBP1225/Blenheim-Pro`, the updater tries both names.
 
-On Windows, Welcome shows the version change, for example `Upgrade: v1.0.8 → v1.1.0`. **Quick Upgrade (use saved settings)** installs with the choices already saved in `installer.ini`. **Customize Options...** opens the options step. Browser import stays off unless you turn it on again.
+On Windows, Welcome shows the version change, for example `Upgrade: v1.0.8 → v1.1.1`. **Quick Upgrade (use saved settings)** installs with the choices already saved in `installer.ini`. **Customize Options...** opens the options step. Browser import stays off unless you turn it on again.
 
 On Linux, the updater downloads the Linux installer tarball, checks `SHA256SUMS.txt`, and runs `BlenheimProSetup --upgrade --silent`. Saved `installer.ini` choices are reused. If the new launcher does not start, the previous install is restored.
 
@@ -59,6 +59,8 @@ You can point the updater at another GitHub repository from the Control Center o
 ### Upgrading from Doogle Pro 1.0.7 or 1.0.8
 
 Run the new installer, or use **Download and install update** from the old Doogle Pro Control Center. Setup moves the existing profile in place: bookmarks, passwords, cookies and logins, extensions (including Clear Feed if you had opted in), settings, and `installer.ini`. Shortcuts are rewritten to Blenheim Pro. The old Doogle Pro Default Apps registration is removed.
+
+Blenheim Pro 1.1.1 also repairs a profile that 1.1.0 already moved. Bundled unpacked extensions keep stable ids, leftover uBlock Origin and Privacy Shield stores are moved onto those ids, and the old `DoogleHTML` file association keeps opening Blenheim Pro until you click **Set default**.
 
 Windows keeps the previous default-browser choice until you pick a new one. After a migration, setup opens **Default apps** for Blenheim Pro. Click **Set default** once. If that page does not open, go to Settings → Apps → Default apps → Blenheim Pro → Set default.
 

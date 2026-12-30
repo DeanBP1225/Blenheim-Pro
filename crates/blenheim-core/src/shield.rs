@@ -378,6 +378,7 @@ pub fn write_extension(dir: &Path, port: u16) -> Result<PathBuf, String> {
         &json!({
             "manifest_version": 3,
             "name": "Blenheim Pro Privacy Shield",
+            "key": crate::extkeys::PRIVACY_SHIELD_KEY,
             "version": crate::version::chromium_extension_version(version),
             "version_name": version,
             "description": "Rejects cookie banners, clears leftover site data, and restores permanently pinned tabs.",

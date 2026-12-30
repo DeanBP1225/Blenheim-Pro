@@ -60,6 +60,7 @@ pub fn install(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|err| err.to_string())?;
     fs::create_dir_all(dir.join("icons")).map_err(|err| err.to_string())?;
     write_if_changed(&dir.join("manifest.json"), MANIFEST.as_bytes())?;
+    crate::extkeys::stamp_manifest_key(&dir.join("manifest.json"), crate::extkeys::CLEAR_FEED_KEY, false)?;
     write_if_changed(&dir.join("content.js"), CONTENT.as_bytes())?;
     write_if_changed(&dir.join("marketplace-local.js"), MARKETPLACE.as_bytes())?;
     write_if_changed(&dir.join("popup.html"), POPUP_HTML.as_bytes())?;

@@ -71,6 +71,7 @@ pub fn install_ublock(layout: &Layout, fetcher: &dyn Fetcher) -> Result<String, 
     if installed_ublock_dir(&layout.extensions_root()).is_none() {
         return Err("uBlock archive does not contain manifest.json".into());
     }
+    crate::extkeys::stamp_unpacked_dir(&dest, crate::extkeys::UBLOCK_ORIGIN_KEY, true)?;
     Ok(asset.version)
 }
 
@@ -99,6 +100,7 @@ pub fn install_webstore(layout: &Layout, fetcher: &dyn Fetcher) -> Result<String
     if find_manifest(&dest).is_none() {
         return Err("Chromium Web Store helper archive has no manifest.json".into());
     }
+    crate::extkeys::stamp_unpacked_dir(&dest, crate::extkeys::WEBSTORE_KEY, true)?;
     Ok(asset.version)
 }
 

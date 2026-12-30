@@ -499,6 +499,24 @@ pub(crate) fn perform_install(
         refreshed.push(spec.lnk);
         notes.push("Desktop shortcut".to_string());
     }
+    let pinned = blenheim_core::install::pinned_taskbar_shortcut(&roaming, &layout);
+    if pinned.lnk.is_file()
+        || roaming
+            .join("Microsoft")
+            .join("Internet Explorer")
+            .join("Quick Launch")
+            .join("User Pinned")
+            .join("TaskBar")
+            .join("Doogle Pro.lnk")
+            .is_file()
+    {
+        progress(70, "Updating the pinned taskbar shortcut");
+        let mut spec = pinned;
+        spec.icon = versioned_icon.clone();
+        write_shortcut(&spec)?;
+        refreshed.push(spec.lnk);
+        notes.push("Pinned taskbar shortcut".to_string());
+    }
     notify_shell_icons(&refreshed);
     if request.register_programs {
         progress(74, "Registering Default Apps and Add/Remove Programs");
@@ -506,13 +524,15 @@ pub(crate) fn perform_install(
         write_default_apps(&layout.exe)?;
         notes.push("Apps list and Default Apps registration".to_string());
     }
-    cleanup_legacy_registration();
-    if migration.migrated {
+    cleanup_legacy_registration(Some(&layout.exe))?;
+    let data = roaming.join("BlenheimPro");
+    let repair = blenheim_core::extmigrate::repair_data_root(&data);
+    if migration.migrated || !repair.moved.is_empty() || already_installed {
         notes.extend(migration.notes);
+        notes.extend(repair.notes);
         notes.push("Open Windows Default Apps and choose Blenheim Pro. Windows keeps the previous default until you click Set default.".to_string());
         open_default_apps_settings();
     }
-    let data = roaming.join("BlenheimPro");
     std::fs::create_dir_all(&data).map_err(|err| err.to_string())?;
     if !request.browsers.is_empty() {
         progress(84, "Importing bookmarks, extensions, and extension settings");
@@ -581,7 +601,17 @@ fn uninstall() -> Result<(), String> {
         r"HKCU\Software\Classes\BlenheimPDF",
         "/f",
     ]);
-    cleanup_legacy_registration();
+    let _ = reg(&[
+        "delete",
+        r"HKCU\Software\Classes\DoogleHTML",
+        "/f",
+    ]);
+    let _ = reg(&[
+        "delete",
+        r"HKCU\Software\Classes\DooglePDF",
+        "/f",
+    ]);
+    let _ = cleanup_legacy_registration(None);
     for root in uninstall_roots(&local) {
         remove_install_tree(&root)?;
     }
@@ -631,7 +661,7 @@ fn remove_install_tree(root: &std::path::Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn cleanup_legacy_registration() {
+fn cleanup_legacy_registration(exe: Option<&std::path::Path>) -> Result<(), String> {
     let _ = reg(&[
         "delete",
         r"HKCU\Software\RegisteredApplications",
@@ -642,6 +672,26 @@ fn cleanup_legacy_registration() {
     for key in blenheim_core::rebrand::legacy_windows_registry_keys() {
         let full = format!(r"HKCU\{key}");
         let _ = reg(&["delete", &full, "/f"]);
+    }
+    if let Some(exe) = exe {
+        for item in blenheim_core::rebrand::legacy_progid_alias_values(exe) {
+            let key = format!(r"HKCU\{}", item.key);
+            if item.value.is_empty() {
+                reg(&["add", &key, "/ve", "/d", &item.data, "/f"])?;
+            } else {
+                reg(&[
+                    "add",
+                    &key,
+                    "/v",
+                    &item.value,
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    &item.data,
+                    "/f",
+                ])?;
+            }
+        }
     }
     if let Ok(roaming) = dirs_roaming() {
         let start = roaming
@@ -655,12 +705,14 @@ fn cleanup_legacy_registration() {
     if let Ok(desktop) = dirs_desktop() {
         let _ = std::fs::remove_file(desktop.join("Doogle Pro.lnk"));
     }
+    Ok(())
 }
 
 #[cfg(windows)]
 fn open_default_apps_settings() {
-    let mut command = std::process::Command::new("cmd");
-    command.args(["/C", "start", "", blenheim_core::rebrand::DEFAULT_APPS_SETTINGS_URL]);
+    // explorer.exe opens ms-settings URLs without cmd eating `%20`.
+    let mut command = std::process::Command::new("explorer.exe");
+    command.arg(blenheim_core::rebrand::DEFAULT_APPS_SETTINGS_URL);
     blenheim_core::process::hide_console_window(&mut command);
     let _ = command.spawn();
 }
@@ -920,9 +972,23 @@ fn close_images(names: &[String]) {
                 windows::Win32::Foundation::LPARAM(0),
             );
         }
-        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while std::time::Instant::now() < deadline {
+            let still = running_image_names();
+            if !names
+                .iter()
+                .any(|wanted| still.iter().any(|name| wanted.eq_ignore_ascii_case(name)))
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
     }
     for name in names {
+        let still = running_image_names();
+        if !still.iter().any(|running| name.eq_ignore_ascii_case(running)) {
+            continue;
+        }
         let mut command = std::process::Command::new("taskkill");
         command.args(["/F", "/IM", name]);
         blenheim_core::process::hide_console_window(&mut command);

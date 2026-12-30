@@ -89,25 +89,136 @@ pub fn relocate_tree(from: &Path, to: &Path) -> RelocateOutcome {
     }
     match fs::rename(from, to) {
         Ok(()) => RelocateOutcome::Renamed,
-        Err(rename_err) => match copy_tree(from, to) {
-            Ok(()) => {
-                if let Err(err) = remove_tree(from) {
-                    return RelocateOutcome::FailedLeftIntact {
-                        detail: format!(
-                            "copied to {} but could not remove the old folder: {err}",
-                            to.display()
-                        ),
-                    };
+        Err(rename_err) => relocate_after_failed_rename(from, to, &rename_err.to_string()),
+    }
+}
+
+/// When the whole folder cannot be renamed — typically because a hardlinked
+/// `chrome.exe` is still running from `engine\current` — move the unlocked
+/// profile and data children first, then copy anything that stays locked.
+/// A failed copy removes the incomplete destination and leaves the source.
+fn relocate_after_failed_rename(from: &Path, to: &Path, rename_err: &str) -> RelocateOutcome {
+    if let Err(err) = fs::create_dir_all(to) {
+        return RelocateOutcome::FailedLeftIntact {
+            detail: err.to_string(),
+        };
+    }
+    let snapshot = list_child_names(from);
+    let mut copied = false;
+    if from.is_dir() {
+        if let Ok(entries) = fs::read_dir(from) {
+            for entry in entries.flatten() {
+                let target = to.join(entry.file_name());
+                if target.exists() {
+                    continue;
                 }
-                RelocateOutcome::Copied
-            }
-            Err(copy_err) => {
-                let _ = remove_tree(to);
-                RelocateOutcome::FailedLeftIntact {
-                    detail: format!("rename failed ({rename_err}); copy failed ({copy_err})"),
+                match fs::rename(entry.path(), &target) {
+                    Ok(()) => {}
+                    Err(_) => {
+                        if let Err(copy_err) = copy_tree(&entry.path(), &target) {
+                            rollback_partial_relocate(from, to, &snapshot);
+                            return RelocateOutcome::FailedLeftIntact {
+                                detail: format!(
+                                    "rename failed ({rename_err}); copy failed ({copy_err})"
+                                ),
+                            };
+                        }
+                        copied = true;
+                        let _ = remove_tree(&entry.path());
+                    }
                 }
             }
-        },
+        }
+    } else if let Err(copy_err) = copy_tree(from, to) {
+        let _ = remove_tree(to);
+        return RelocateOutcome::FailedLeftIntact {
+            detail: format!("rename failed ({rename_err}); copy failed ({copy_err})"),
+        };
+    }
+    if !verify_relocated_profile(from, to) {
+        rollback_partial_relocate(from, to, &snapshot);
+        return RelocateOutcome::FailedLeftIntact {
+            detail: "relocated profile was incomplete; left the old folder in place".into(),
+        };
+    }
+    let _ = remove_tree_best_effort(from);
+    if copied || from.exists() {
+        RelocateOutcome::Copied
+    } else {
+        RelocateOutcome::Renamed
+    }
+}
+
+fn list_child_names(from: &Path) -> Vec<std::ffi::OsString> {
+    fs::read_dir(from)
+        .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
+        .unwrap_or_default()
+}
+
+fn verify_relocated_profile(from: &Path, to: &Path) -> bool {
+    let markers = [
+        PathBuf::from("profile").join("Default").join("Bookmarks"),
+        PathBuf::from("profile").join("Default").join("Preferences"),
+        PathBuf::from("installer.ini"),
+        PathBuf::from("settings.json"),
+    ];
+    for marker in markers {
+        let source_marker = from.join(&marker);
+        let dest_marker = to.join(&marker);
+        if source_marker.exists() && !dest_marker.exists() {
+            return false;
+        }
+        if dest_marker.is_file() && marker.ends_with("Preferences") {
+            if let Ok(text) = fs::read_to_string(&dest_marker) {
+                if serde_json::from_str::<serde_json::Value>(&text).is_err() {
+                    return false;
+                }
+            }
+        }
+    }
+    to.exists()
+}
+
+fn rollback_partial_relocate(from: &Path, to: &Path, original_children: &[std::ffi::OsString]) {
+    for name in original_children {
+        let moved = to.join(name);
+        let source = from.join(name);
+        if moved.exists() && !source.exists() {
+            let _ = fs::rename(&moved, &source);
+        }
+    }
+    if to.is_dir() && dir_is_empty(to) {
+        let _ = fs::remove_dir(to);
+    } else if to.exists() && from.exists() {
+        // Destination still holds copies of children that remain at the source.
+        // Remove only the destination copies so the old profile stays whole.
+        if let Ok(entries) = fs::read_dir(to) {
+            for entry in entries.flatten() {
+                if from.join(entry.file_name()).exists() {
+                    let _ = remove_tree(&entry.path());
+                }
+            }
+        }
+        if dir_is_empty(to) {
+            let _ = fs::remove_dir(to);
+        }
+    }
+}
+
+fn remove_tree_best_effort(path: &Path) -> Result<(), String> {
+    if !path.exists() {
+        return Ok(());
+    }
+    if path.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                let _ = remove_tree_best_effort(&entry.path());
+            }
+        }
+        let _ = fs::remove_dir(path);
+        Ok(())
+    } else {
+        fs::remove_file(path).map_err(|err| err.to_string())
     }
 }
 
@@ -156,6 +267,22 @@ pub fn migrate_windows_layout(
         &pinned.join(format!("{APP_NAME}.lnk")),
         &mut report,
     );
+    let data = roaming_app_data.join(APP_DIR_NAME);
+    if data.is_dir() {
+        rename_legacy_assets(&data, &mut report);
+        let repair = crate::extmigrate::repair_data_root(&data);
+        if !repair.moved.is_empty() {
+            report.migrated = true;
+            report.notes.push("Restored unpacked extension settings onto stable ids".into());
+        }
+        report.notes.extend(repair.notes);
+        let prefs = data.join("profile").join("Default").join("Preferences");
+        if crate::extmigrate::repair_crashed_exit_type(&prefs) {
+            report
+                .notes
+                .push("Restored a clean session exit so tabs can reopen".into());
+        }
+    }
     report.migrated = report.migrated
         || roaming_app_data.join(APP_DIR_NAME).is_dir()
             && !roaming_app_data.join(LEGACY_APP_DIR_NAME).exists();
@@ -198,9 +325,87 @@ pub fn migrate_linux_layout(data_home: &Path, config_home: &Path, home: &Path) -
             .join("apps")
             .join("doogle-pro.svg"),
     );
+    let data = config_home.join(APP_DIR_NAME);
+    if data.is_dir() {
+        rename_legacy_assets(&data, &mut report);
+        let repair = crate::extmigrate::repair_data_root(&data);
+        if !repair.moved.is_empty() {
+            report.migrated = true;
+            report.notes.push("Restored unpacked extension settings onto stable ids".into());
+        }
+        report.notes.extend(repair.notes);
+    }
     report.migrated = report.migrated
         || config_home.join(APP_DIR_NAME).is_dir() && !config_home.join(LEGACY_APP_DIR_NAME).exists();
     report
+}
+
+pub fn rename_legacy_assets(data_root: &Path, report: &mut MigrationReport) {
+    let pairs = [
+        (data_root.join("doogle.ico"), data_root.join("blenheim.ico")),
+        (
+            data_root.join("assets").join("doogle.svg"),
+            data_root.join("assets").join("blenheim.svg"),
+        ),
+        (
+            data_root.join("assets").join("doogle.ico"),
+            data_root.join("assets").join("blenheim.ico"),
+        ),
+        (
+            data_root.join("policies").join("doogle-pro-policy.json"),
+            data_root.join("policies").join("blenheim-pro-policy.json"),
+        ),
+        (
+            data_root.join("themes").join("doogle-midnight"),
+            data_root.join("themes").join("blenheim-midnight"),
+        ),
+    ];
+    for (from, to) in pairs {
+        if from.exists() && !to.exists() && fs::rename(&from, &to).is_ok() {
+            report.migrated = true;
+            report
+                .notes
+                .push(format!("Renamed {}", to.file_name().unwrap_or_default().to_string_lossy()));
+        }
+    }
+    if let Ok(entries) = fs::read_dir(data_root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(rest) = name.strip_prefix("doogle-") {
+                if rest.ends_with(".ico") {
+                    let dest = data_root.join(format!("blenheim-{rest}"));
+                    if !dest.exists() {
+                        let _ = fs::rename(entry.path(), dest);
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(data_root.join("assets")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(rest) = name.strip_prefix("doogle") {
+                let dest = data_root.join("assets").join(format!("blenheim{rest}"));
+                if !dest.exists() {
+                    let _ = fs::rename(entry.path(), dest);
+                }
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(data_root.join("assets").join("icons")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(rest) = name.strip_prefix("doogle") {
+                let dest = data_root
+                    .join("assets")
+                    .join("icons")
+                    .join(format!("blenheim{rest}"));
+                if !dest.exists() {
+                    let _ = fs::rename(entry.path(), dest);
+                }
+            }
+        }
+    }
 }
 
 pub fn rewrite_install_dir(install_dir: &Path) -> PathBuf {
@@ -250,7 +455,13 @@ pub fn migrate_current_user() -> MigrationReport {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."))
             .join("Desktop");
-        migrate_windows_layout(&local, &roaming, &desktop)
+        let mut report = migrate_windows_layout(&local, &roaming, &desktop);
+        let data = roaming.join(APP_DIR_NAME);
+        if data.is_dir() {
+            rename_legacy_assets(&data, &mut report);
+            let _ = crate::extmigrate::repair_data_root(&data);
+        }
+        report
     }
     #[cfg(not(windows))]
     {
@@ -263,7 +474,13 @@ pub fn migrate_current_user() -> MigrationReport {
             .map(PathBuf::from)
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| home.join(".config"));
-        migrate_linux_layout(&data_home, &config_home, &home)
+        let mut report = migrate_linux_layout(&data_home, &config_home, &home);
+        let data = config_home.join(APP_DIR_NAME);
+        if data.is_dir() {
+            rename_legacy_assets(&data, &mut report);
+            let _ = crate::extmigrate::repair_data_root(&data);
+        }
+        report
     }
 }
 
@@ -312,8 +529,34 @@ pub fn legacy_windows_registry_keys() -> Vec<&'static str> {
     vec![
         r"Software\Microsoft\Windows\CurrentVersion\Uninstall\DooglePro",
         r"Software\Clients\StartMenuInternet\DooglePro",
-        r"Software\Classes\DoogleHTML",
     ]
+}
+
+/// Keep the old HTML and PDF ProgIDs as aliases that launch Blenheim Pro.
+/// Windows UserChoice for `.pdf` and `.webp` can still name `DoogleHTML`
+/// until the user clicks Set default.
+pub fn legacy_progid_alias_values(exe: &Path) -> Vec<crate::install::RegistryWrite> {
+    let command = format!("\"{}\" \"%1\"", exe.display());
+    let icon = exe.display().to_string();
+    let mut writes = Vec::new();
+    for progid in [LEGACY_HTML_PROGID, "DooglePDF"] {
+        writes.push(crate::install::RegistryWrite {
+            key: format!(r"Software\Classes\{progid}"),
+            value: String::new(),
+            data: format!("{progid} Document"),
+        });
+        writes.push(crate::install::RegistryWrite {
+            key: format!(r"Software\Classes\{progid}\DefaultIcon"),
+            value: String::new(),
+            data: icon.clone(),
+        });
+        writes.push(crate::install::RegistryWrite {
+            key: format!(r"Software\Classes\{progid}\shell\open\command"),
+            value: String::new(),
+            data: command.clone(),
+        });
+    }
+    writes
 }
 
 pub fn legacy_registered_application_value() -> &'static str {
@@ -657,6 +900,43 @@ mod tests {
     }
 
     #[test]
+    fn locked_engine_still_moves_the_profile_and_never_leaves_both_partial() {
+        let dir = crate::util::test_dir("rebrand-locked");
+        let from = dir.join("DooglePro");
+        let to = dir.join("BlenheimPro");
+        write(&from.join("profile").join("Default").join("Bookmarks"), "kept");
+        write(
+            &from.join("profile").join("Default").join("Preferences"),
+            r#"{"profile":{"exit_type":"Normal"}}"#,
+        );
+        write(&from.join("engine").join("current").join("chrome.exe"), "MZ");
+        write(&from.join("installer.ini"), "installed_version=1.0.8");
+        // Force the fallback path: destination parent exists, then call the
+        // child-wise relocate used when a whole-folder rename cannot run.
+        fs::create_dir_all(&to).unwrap();
+        let outcome = relocate_after_failed_rename(&from, &to, "engine locked");
+        match outcome {
+            RelocateOutcome::Renamed | RelocateOutcome::Copied => {}
+            other => panic!("expected a complete relocate, got {other:?}"),
+        }
+        assert_eq!(
+            fs::read_to_string(to.join("profile").join("Default").join("Bookmarks")).unwrap(),
+            "kept"
+        );
+        assert!(to.join("installer.ini").is_file());
+        let source_bookmarks = from.join("profile").join("Default").join("Bookmarks");
+        let dest_bookmarks = to.join("profile").join("Default").join("Bookmarks");
+        assert!(dest_bookmarks.is_file());
+        assert!(
+            !source_bookmarks.is_file() || dest_bookmarks.is_file(),
+            "profile must not be split across both folders"
+        );
+        if source_bookmarks.is_file() {
+            panic!("profile bookmarks were left behind in the old folder");
+        }
+    }
+
+    #[test]
     fn old_doogle_updaters_accept_the_compat_installer_asset_names() {
         assert!(old_windows_updater_accepts_asset(&compat_windows_installer_name("1.1.0")));
         assert!(old_linux_updater_accepts_asset(&compat_linux_installer_name("1.1.0")));
@@ -684,8 +964,11 @@ mod tests {
     fn leftover_doogle_registry_keys_are_listed_for_cleanup() {
         let keys = legacy_windows_registry_keys();
         assert!(keys.iter().any(|key| key.contains(r"StartMenuInternet\DooglePro")));
-        assert!(keys.iter().any(|key| key.contains("DoogleHTML")));
+        assert!(!keys.iter().any(|key| key.contains("DoogleHTML")));
         assert!(keys.iter().any(|key| key.contains(r"Uninstall\DooglePro")));
+        let aliases = legacy_progid_alias_values(Path::new(r"C:\Users\Dean\AppData\Local\BlenheimPro\BlenheimPro.exe"));
+        assert!(aliases.iter().any(|item| item.key.contains("DoogleHTML") && item.data.contains("BlenheimPro.exe")));
+        assert!(aliases.iter().any(|item| item.key.contains("DooglePDF")));
         assert_eq!(
             DEFAULT_APPS_SETTINGS_URL,
             "ms-settings:defaultapps?registeredAppUser=Blenheim%20Pro"

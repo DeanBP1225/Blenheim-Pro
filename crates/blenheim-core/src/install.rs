@@ -495,6 +495,19 @@ pub fn desktop_shortcut(desktop: &Path, layout: &InstallLayout) -> ShortcutSpec 
     shortcut(desktop.join("Blenheim Pro.lnk"), layout)
 }
 
+pub fn pinned_taskbar_shortcut(roaming_app_data: &Path, layout: &InstallLayout) -> ShortcutSpec {
+    shortcut(
+        roaming_app_data
+            .join("Microsoft")
+            .join("Internet Explorer")
+            .join("Quick Launch")
+            .join("User Pinned")
+            .join("TaskBar")
+            .join("Blenheim Pro.lnk"),
+        layout,
+    )
+}
+
 fn shortcut(lnk: PathBuf, layout: &InstallLayout) -> ShortcutSpec {
     shortcut_with_icon(lnk, layout, versioned_icon_path(&layout.root, VERSION))
 }
@@ -637,7 +650,7 @@ mod tests {
         assert_eq!(entry.key, UNINSTALL_KEY);
         assert!(entry.uninstall_string.contains("BlenheimProSetup.exe"));
         assert!(entry.uninstall_string.contains("--uninstall"));
-        assert_eq!(entry.display_version, "1.1.0");
+        assert_eq!(entry.display_version, "1.1.1");
         assert_eq!(taskbar_icon_poll_ms(0), 400);
         assert_eq!(taskbar_icon_poll_ms(9_000), 400);
         assert_eq!(taskbar_icon_poll_ms(10_000), 1500);
@@ -663,7 +676,7 @@ mod tests {
         assert!(manifest.contains("{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"));
         assert!(manifest.contains("{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"));
         assert!(manifest.contains("PerMonitorV2"));
-        assert!(manifest.contains("1.1.0.0"));
+        assert!(manifest.contains("1.1.1.0"));
         assert!(!manifest.contains("1.0.3-rc1.0"));
         let command = parse_setup_command(&[
             "BlenheimProSetup.exe".into(),
@@ -733,7 +746,7 @@ mod tests {
         older.github_repo.clear();
         let seeded_blank = InstallerFile::from_settings(&older, Path::new(r"C:\BlenheimPro"));
         assert_eq!(seeded_blank.github_repo, crate::settings::DEFAULT_GITHUB_REPO);
-        assert_eq!(crate::VERSION, "1.1.0");
+        assert_eq!(crate::VERSION, "1.1.1");
         assert!(!settings.clear_feed);
         assert_eq!(settings.password_default, "proton");
         assert!(settings.password_proton);

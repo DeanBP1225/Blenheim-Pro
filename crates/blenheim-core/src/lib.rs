@@ -17,6 +17,8 @@ pub mod control;
 pub mod diagnostics;
 pub mod engine;
 pub mod extid;
+pub mod extkeys;
+pub mod extmigrate;
 pub mod fetch;
 pub mod guide;
 pub mod icon;

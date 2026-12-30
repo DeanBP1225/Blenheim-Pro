@@ -128,6 +128,7 @@ pub fn theme_manifest(theme: &ThemePack) -> Value {
         "name": theme.name,
         "version": "1.0.0",
         "description": theme.description,
+        "key": crate::extkeys::theme_key(theme.id).unwrap_or(""),
         "theme": {
             "colors": {
                 "frame": rgb_array(c.frame),
@@ -204,6 +205,7 @@ pub fn write_switcher(dir: &Path, port: u16) -> Result<PathBuf, String> {
             "manifest_version": 3,
             "name": "Blenheim Theme Switcher",
             "version": "1.0.0",
+            "key": crate::extkeys::THEME_SWITCHER_KEY,
             "description": "Applies the selected Blenheim Pro theme without closing tabs.",
             "permissions": ["management"],
             "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],

@@ -35,6 +35,49 @@ pub fn chromium_id_for_path_utf8(path: &str) -> String {
     chromium_id_for_bytes(path.as_bytes())
 }
 
+/// Chromium ids for extensions that ship a manifest `key` hash the decoded
+/// SubjectPublicKeyInfo, so the id stays the same when the unpacked path moves.
+pub fn chromium_id_for_manifest_key(key: &str) -> Option<String> {
+    let bytes = decode_base64(key.trim())?;
+    if bytes.is_empty() {
+        return None;
+    }
+    Some(chromium_id_for_bytes(&bytes))
+}
+
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    fn value(byte: u8) -> Option<u8> {
+        match byte {
+            b'A'..=b'Z' => Some(byte - b'A'),
+            b'a'..=b'z' => Some(byte - b'a' + 26),
+            b'0'..=b'9' => Some(byte - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let filtered: Vec<u8> = text.bytes().filter(|byte| !byte.is_ascii_whitespace()).collect();
+    if filtered.is_empty() || filtered.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(filtered.len() / 4 * 3);
+    for chunk in filtered.chunks(4) {
+        let pad = chunk.iter().filter(|byte| **byte == b'=').count();
+        let mut nums = [0u8; 4];
+        for (index, byte) in chunk.iter().enumerate() {
+            nums[index] = if *byte == b'=' { 0 } else { value(*byte)? };
+        }
+        out.push((nums[0] << 2) | (nums[1] >> 4));
+        if pad < 2 {
+            out.push((nums[1] << 4) | (nums[2] >> 2));
+        }
+        if pad < 1 {
+            out.push((nums[2] << 6) | nums[3]);
+        }
+    }
+    Some(out)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalExtension {
     pub id: String,
@@ -124,5 +167,17 @@ mod tests {
             .iter()
             .any(|part| part.contains(r"HKCU\Software\Chromium\Extensions\")));
         assert!(!commands[0].iter().any(|part| part.contains("Google")));
+    }
+
+    #[test]
+    fn manifest_key_id_is_stable_and_independent_of_path() {
+        let key = crate::extkeys::UBLOCK_ORIGIN_KEY;
+        let id = chromium_id_for_manifest_key(key).expect("uBlock key");
+        assert_eq!(id, crate::extkeys::UBLOCK_ORIGIN_ID);
+        assert_eq!(id.len(), 32);
+        assert_ne!(
+            id,
+            chromium_id_for_path(r"C:\Users\DeanBP\AppData\Roaming\BlenheimPro\extensions\ublock-origin\uBlock0.chromium", true)
+        );
     }
 }
