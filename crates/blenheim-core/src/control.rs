@@ -435,6 +435,11 @@ impl ControlCenter {
             },
             "clear_feed": self.settings.clear_feed,
             "restore_on_startup": self.settings.restore_on_startup,
+            "restore_note": if cfg!(windows) {
+                crate::privacy::windows_restore_explanation()
+            } else {
+                ""
+            },
             "hardware_acceleration": self.settings.hardware_acceleration,
             "bookmark_bar": self.settings.show_bookmark_bar,
             "profile": self.settings.profile_directory,
@@ -573,7 +578,13 @@ impl ControlCenter {
                     "themes": crate::theme_catalog::catalog_json(&themes, &self.layout.themes_root())
                 }),
             ),
-            Err(err) => Response::json(503, json!({"ok": false, "error": err})),
+            Err(err) => {
+                crate::util::append_log(&self.layout.log_path(), &format!("theme catalog: {err}"));
+                Response::json(
+                    503,
+                    json!({"ok": false, "error": crate::theme_catalog::catalog_user_message()}),
+                )
+            }
         }
     }
 
@@ -601,7 +612,16 @@ impl ControlCenter {
                     }),
                 )
             }
-            Err(err) => Response::json(503, json!({"ok": false, "error": err})),
+            Err(err) => {
+                crate::util::append_log(
+                    &self.layout.log_path(),
+                    &format!("theme catalog install: {err}"),
+                );
+                Response::json(
+                    503,
+                    json!({"ok": false, "error": crate::theme_catalog::catalog_user_message()}),
+                )
+            }
         }
     }
 
@@ -1543,7 +1563,7 @@ mod tests {
         assert!(html.contains("DeanBP1225/Blenheim-Pro"));
         assert!(!html.contains("DeanBP1225/Doogle-Pro"));
         assert!(html.contains("It installs the next time Blenheim Pro starts."));
-        assert!(text.contains("1.2.0"));
+        assert!(text.contains("1.2.1"));
         assert!(!text.contains("not_configured"));
         assert!(text.contains("up_to_date"));
         let welcome = center.handle(&request("GET", "/welcome", None, ""), true);
@@ -1562,7 +1582,7 @@ mod tests {
         assert!(launcher_banner(47331).contains("DuckDuckGo"));
         assert!(!launcher_banner(47331).contains("Leave this window open"));
         assert!(launcher_banner(47331).contains("background"));
-        assert!(launcher_banner(47331).contains("1.2.0"));
+        assert!(launcher_banner(47331).contains("1.2.1"));
         assert!(host_is_loopback("127.0.0.1:47331"));
         assert!(!host_is_loopback("example.com"));
     }

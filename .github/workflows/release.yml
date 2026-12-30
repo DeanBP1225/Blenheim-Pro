@@ -167,12 +167,12 @@ jobs:
 
             Formerly Doogle Pro.
 
-            ## What's new in 1.2.0
+            ## What's new in 1.2.1
 
-            - More built-in themes, including Clean Light, Blenheim Chestnut, High Contrast, and Rich Purple.
-            - Get more themes in the Control Center installs extra themes from this repository after a SHA-256 check.
-            - Windows writes Continue where you left off into Chromium Preferences while the browser is closed.
-            - The updater uses DeanBP1225/Blenheim-Pro and still tries DeanBP1225/Doogle-Pro.
+            - Dark themes set a readable toolbar icon color.
+            - Windows leaves Chromium's protected startup preference alone and reopens tabs itself.
+            - Get more themes shows a short message when the catalog cannot be downloaded.
+            - Setup --version and --help print and exit without installing.
           files: |
             dist/BlenheimPro-*-Windows-Installer.zip
             dist/BlenheimPro-*-Windows-Portable.zip

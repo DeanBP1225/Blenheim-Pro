@@ -33,6 +33,7 @@ pub struct ThemeColors {
     pub tab_text: Rgb,
     pub tab_background_text: Rgb,
     pub bookmark_text: Rgb,
+    pub toolbar_button_icon: Rgb,
     pub ntp_background: Rgb,
     pub ntp_text: Rgb,
     pub button_background: Rgb,
@@ -105,6 +106,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(240, 249, 255),
             tab_background_text: rgb(165, 243, 252),
             bookmark_text: rgb(165, 243, 252),
+            toolbar_button_icon: rgb(240, 249, 255),
             ntp_background: rgb(7, 11, 20),
             ntp_text: rgb(224, 242, 254),
             button_background: rgb(72, 118, 128),
@@ -123,6 +125,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(224, 231, 255),
             tab_background_text: rgb(165, 180, 252),
             bookmark_text: rgb(199, 210, 254),
+            toolbar_button_icon: rgb(224, 231, 255),
             ntp_background: rgb(12, 10, 22),
             ntp_text: rgb(224, 231, 255),
             button_background: rgb(129, 140, 248),
@@ -141,6 +144,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(17, 24, 39),
             tab_background_text: rgb(71, 85, 105),
             bookmark_text: rgb(15, 23, 42),
+            toolbar_button_icon: rgb(17, 24, 39),
             ntp_background: rgb(248, 250, 252),
             ntp_text: rgb(15, 23, 42),
             button_background: rgb(15, 118, 110),
@@ -159,6 +163,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(62, 32, 20),
             tab_background_text: rgb(255, 244, 230),
             bookmark_text: rgb(62, 32, 20),
+            toolbar_button_icon: rgb(62, 32, 20),
             ntp_background: rgb(255, 248, 240),
             ntp_text: rgb(62, 32, 20),
             button_background: rgb(140, 68, 36),
@@ -177,6 +182,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(255, 255, 255),
             tab_background_text: rgb(255, 255, 0),
             bookmark_text: rgb(255, 255, 255),
+            toolbar_button_icon: rgb(255, 255, 255),
             ntp_background: rgb(0, 0, 0),
             ntp_text: rgb(255, 255, 255),
             button_background: rgb(255, 255, 0),
@@ -195,6 +201,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(88, 24, 48),
             tab_background_text: rgb(96, 28, 52),
             bookmark_text: rgb(88, 24, 48),
+            toolbar_button_icon: rgb(88, 24, 48),
             ntp_background: rgb(255, 240, 243),
             ntp_text: rgb(88, 24, 48),
             button_background: rgb(176, 48, 96),
@@ -213,6 +220,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(48, 32, 84),
             tab_background_text: rgb(56, 40, 96),
             bookmark_text: rgb(48, 32, 84),
+            toolbar_button_icon: rgb(48, 32, 84),
             ntp_background: rgb(244, 240, 252),
             ntp_text: rgb(48, 32, 84),
             button_background: rgb(108, 76, 168),
@@ -231,6 +239,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(92, 36, 24),
             tab_background_text: rgb(104, 40, 28),
             bookmark_text: rgb(92, 36, 24),
+            toolbar_button_icon: rgb(92, 36, 24),
             ntp_background: rgb(255, 240, 230),
             ntp_text: rgb(92, 36, 24),
             button_background: rgb(196, 78, 48),
@@ -249,6 +258,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(16, 60, 48),
             tab_background_text: rgb(20, 68, 54),
             bookmark_text: rgb(16, 60, 48),
+            toolbar_button_icon: rgb(16, 60, 48),
             ntp_background: rgb(236, 250, 242),
             ntp_text: rgb(16, 60, 48),
             button_background: rgb(24, 120, 96),
@@ -267,6 +277,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(72, 36, 32),
             tab_background_text: rgb(72, 32, 28),
             bookmark_text: rgb(72, 36, 32),
+            toolbar_button_icon: rgb(72, 36, 32),
             ntp_background: rgb(255, 244, 236),
             ntp_text: rgb(72, 36, 32),
             button_background: rgb(164, 92, 74),
@@ -285,6 +296,7 @@ static BUILTIN_THEMES: [ThemePack; 11] = [
             tab_text: rgb(248, 236, 255),
             tab_background_text: rgb(226, 196, 245),
             bookmark_text: rgb(236, 214, 255),
+            toolbar_button_icon: rgb(248, 236, 255),
             ntp_background: rgb(26, 8, 40),
             ntp_text: rgb(248, 236, 255),
             button_background: rgb(168, 85, 247),
@@ -313,6 +325,7 @@ pub fn theme_manifest_parts(id: &str, name: &str, description: &str, colors: &Th
                 "tab_text": rgb_array(colors.tab_text),
                 "tab_background_text": rgb_array(colors.tab_background_text),
                 "bookmark_text": rgb_array(colors.bookmark_text),
+                "toolbar_button_icon": rgb_array(colors.toolbar_button_icon),
                 "ntp_background": rgb_array(colors.ntp_background),
                 "ntp_text": rgb_array(colors.ntp_text),
                 "button_background": rgb_array(colors.button_background),
@@ -485,6 +498,11 @@ fn colors_from_manifest(value: &Value) -> Option<ThemeColors> {
         tab_text: rgb_from_value(colors.get("tab_text")?)?,
         tab_background_text: rgb_from_value(colors.get("tab_background_text")?)?,
         bookmark_text: rgb_from_value(colors.get("bookmark_text")?)?,
+        toolbar_button_icon: rgb_from_value(
+            colors
+                .get("toolbar_button_icon")
+                .or_else(|| colors.get("tab_text"))?,
+        )?,
         ntp_background: rgb_from_value(colors.get("ntp_background")?)?,
         ntp_text: rgb_from_value(colors.get("ntp_text")?)?,
         button_background: rgb_from_value(colors.get("button_background")?)?,
@@ -528,7 +546,7 @@ pub fn contrast_ratio(left: Rgb, right: Rgb) -> f64 {
     (lighter + 0.05) / (darker + 0.05)
 }
 
-pub fn theme_contrast_pairs(colors: &ThemeColors) -> [(&'static str, Rgb, Rgb); 5] {
+pub fn theme_contrast_pairs(colors: &ThemeColors) -> [(&'static str, Rgb, Rgb); 6] {
     [
         ("tab text on toolbar", colors.tab_text, colors.toolbar),
         (
@@ -537,6 +555,11 @@ pub fn theme_contrast_pairs(colors: &ThemeColors) -> [(&'static str, Rgb, Rgb); 
             colors.frame,
         ),
         ("bookmark text on toolbar", colors.bookmark_text, colors.toolbar),
+        (
+            "toolbar button icon on toolbar",
+            colors.toolbar_button_icon,
+            colors.toolbar,
+        ),
         (
             "new tab text on new tab background",
             colors.ntp_text,
@@ -686,14 +709,23 @@ mod tests {
     #[test]
     fn builtin_theme_text_meets_contrast_targets() {
         for theme in builtin_themes() {
-            let minimum = if theme.id == "high-contrast" { 7.0 } else { 4.5 };
             for (label, foreground, background) in theme_contrast_pairs(&theme.colors) {
+                let minimum = if label == "toolbar button icon on toolbar" {
+                    if theme.id == "high-contrast" { 7.0 } else { 3.0 }
+                } else if theme.id == "high-contrast" {
+                    7.0
+                } else {
+                    4.5
+                };
                 let ratio = contrast_ratio(foreground, background);
                 assert!(
                     ratio + 0.01 >= minimum,
                     "{} {label} contrast {ratio:.2} is below {minimum}",
                     theme.id
                 );
+            }
+            if theme.id == "high-contrast" {
+                assert_eq!(theme.colors.toolbar_button_icon, theme.colors.tab_text);
             }
         }
     }

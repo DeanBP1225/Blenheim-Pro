@@ -785,7 +785,11 @@ mod tests {
         assert!(plan.args.iter().all(|arg| !arg.contains("facebook.com")));
         assert!(plan.args.iter().any(|arg| arg == "--restore-last-session"));
         let prefs = fs::read_to_string(layout.profile_dir("Default").join("Preferences")).unwrap();
-        assert!(prefs.contains("\"restore_on_startup\": 1"));
+        if crate::privacy::writes_session_restore_preference() {
+            assert!(prefs.contains("\"restore_on_startup\": 1"));
+        } else {
+            assert!(!prefs.contains("restore_on_startup"));
+        }
         let secondary = secondary_launch_args(&layout, &settings, &[], false, 47331).unwrap();
         assert!(secondary.iter().any(|arg| arg.starts_with("--user-data-dir=")));
         assert!(secondary.iter().any(|arg| arg.starts_with("--load-extension=")));

@@ -132,14 +132,57 @@ pub fn layout_under(local_app_data: &Path) -> InstallLayout {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupAction {
+    Run,
+    Version,
+    Help,
+    Unknown(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupCommand {
+    pub action: SetupAction,
     pub silent: bool,
     pub uninstall: bool,
     pub upgrade: bool,
 }
 
+pub fn setup_help_text() -> String {
+    format!(
+        "Blenheim Pro Setup {}\n\
+         \n\
+         Usage:\n\
+           BlenheimProSetup\n\
+           BlenheimProSetup --upgrade\n\
+           BlenheimProSetup --silent\n\
+           BlenheimProSetup --uninstall\n\
+           BlenheimProSetup --version\n\
+           BlenheimProSetup --help\n",
+        crate::VERSION
+    )
+}
+
 pub fn parse_setup_command(args: &[String]) -> SetupCommand {
+    let mut action = SetupAction::Run;
+    for arg in args.iter().skip(1) {
+        match arg.as_str() {
+            "--help" | "-h" | "/?" => action = SetupAction::Help,
+            "--version" | "-V" => {
+                if action == SetupAction::Run {
+                    action = SetupAction::Version;
+                }
+            }
+            "--silent" | "--uninstall" | "--upgrade" | "--import" => {}
+            other if other.starts_with('-') || other.starts_with('/') => {
+                if !matches!(action, SetupAction::Help) {
+                    action = SetupAction::Unknown(other.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
     SetupCommand {
+        action,
         silent: args.iter().any(|arg| arg == "--silent"),
         uninstall: args.iter().any(|arg| arg == "--uninstall"),
         upgrade: args.iter().any(|arg| arg == "--upgrade"),
@@ -666,7 +709,7 @@ mod tests {
         assert_eq!(entry.key, UNINSTALL_KEY);
         assert!(entry.uninstall_string.contains("BlenheimProSetup.exe"));
         assert!(entry.uninstall_string.contains("--uninstall"));
-        assert_eq!(entry.display_version, "1.2.0");
+        assert_eq!(entry.display_version, "1.2.1");
         assert_eq!(taskbar_icon_poll_ms(0), 400);
         assert_eq!(taskbar_icon_poll_ms(9_000), 400);
         assert_eq!(taskbar_icon_poll_ms(10_000), 1500);
@@ -692,7 +735,7 @@ mod tests {
         assert!(manifest.contains("{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"));
         assert!(manifest.contains("{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"));
         assert!(manifest.contains("PerMonitorV2"));
-        assert!(manifest.contains("1.2.0.0"));
+        assert!(manifest.contains("1.2.1.0"));
         assert!(!manifest.contains("1.0.3-rc1.0"));
         let command = parse_setup_command(&[
             "BlenheimProSetup.exe".into(),
@@ -700,8 +743,17 @@ mod tests {
             "--uninstall".into(),
         ]);
         assert!(command.silent && command.uninstall && !command.upgrade);
+        assert_eq!(command.action, SetupAction::Run);
         let upgrade = parse_setup_command(&["BlenheimProSetup.exe".into(), "--upgrade".into()]);
         assert!(upgrade.upgrade && !upgrade.silent);
+        let version = parse_setup_command(&["BlenheimProSetup".into(), "--version".into()]);
+        assert_eq!(version.action, SetupAction::Version);
+        let help = parse_setup_command(&["BlenheimProSetup".into(), "--help".into()]);
+        assert_eq!(help.action, SetupAction::Help);
+        let unknown = parse_setup_command(&["BlenheimProSetup".into(), "--nope".into()]);
+        assert_eq!(unknown.action, SetupAction::Unknown("--nope".into()));
+        assert!(setup_help_text().contains("--version"));
+        assert!(setup_help_text().contains("--help"));
         let mut settings = crate::settings::Settings::default();
         settings.onboarding_complete = true;
         settings.setup_wizard_version = 2;
@@ -765,7 +817,7 @@ mod tests {
         older.github_repo.clear();
         let seeded_blank = InstallerFile::from_settings(&older, Path::new(r"C:\BlenheimPro"));
         assert_eq!(seeded_blank.github_repo, crate::settings::DEFAULT_GITHUB_REPO);
-        assert_eq!(crate::VERSION, "1.2.0");
+        assert_eq!(crate::VERSION, "1.2.1");
         assert!(!settings.clear_feed);
         assert_eq!(settings.password_default, "proton");
         assert!(settings.password_proton);

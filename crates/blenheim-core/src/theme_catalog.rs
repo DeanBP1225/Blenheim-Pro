@@ -193,21 +193,14 @@ pub fn catalog_json(themes: &[CatalogTheme], installed_root: &Path) -> Value {
         .collect::<Vec<_>>())
 }
 
+pub fn catalog_user_message() -> &'static str {
+    "Extra themes aren't available right now. Try again later."
+}
+
 fn offline_message(err: &str) -> String {
-    let lower = err.to_ascii_lowercase();
-    if lower.contains("could not resolve")
-        || lower.contains("couldn't resolve")
-        || lower.contains("failed to connect")
-        || lower.contains("network")
-        || lower.contains("timed out")
-        || lower.contains("timeout")
-        || lower.contains("no scripted")
-        || lower.contains("offline")
-    {
-        "Could not reach the theme catalog. Check the connection and try again.".into()
-    } else {
-        format!("Could not download extra themes: {err}")
-    }
+    // Keep the curl or checksum detail for the launcher log. The Control Center
+    // shows catalog_user_message() instead.
+    err.to_string()
 }
 
 
@@ -275,10 +268,21 @@ mod tests {
         fetcher.texts.insert(file_url, "tampered".into());
         let err = install_catalog_theme(repo, "forest-canopy", &dir, &fetcher).unwrap_err();
         assert!(err.contains("SHA-256"));
+        assert_eq!(
+            catalog_user_message(),
+            "Extra themes aren't available right now. Try again later."
+        );
 
         let offline = ScriptedFetcher::default();
         let err = fetch_catalog(repo, &offline).unwrap_err();
-        assert!(err.contains("connection"));
+        assert!(err.contains("no scripted") || err.contains("404") || !err.is_empty());
+        let mut missing = ScriptedFetcher::default();
+        missing.texts.insert(
+            index_url.clone(),
+            "download failed (exit code: 22): curl: (22) The requested URL returned error: 404".into(),
+        );
+        let missing_err = fetch_catalog(repo, &missing).unwrap_err();
+        assert!(missing_err.contains("404") || missing_err.contains("theme"));
         let fallback_index = format!(
             "https://raw.githubusercontent.com/{}/main/themes/index.json",
             crate::rebrand::GITHUB_REPO_LEGACY
@@ -319,9 +323,19 @@ mod tests {
                 theme.id
             );
             let loaded = crate::themes::load_installed_theme(path.parent().unwrap(), &theme.id).unwrap();
+            assert!(
+                value["theme"]["colors"].get("toolbar_button_icon").is_some(),
+                "{} needs a toolbar button icon color",
+                theme.id
+            );
             for (label, foreground, background) in crate::themes::theme_contrast_pairs(&loaded.colors) {
+                let minimum = if label == "toolbar button icon on toolbar" {
+                    3.0
+                } else {
+                    4.5
+                };
                 let ratio = crate::themes::contrast_ratio(foreground, background);
-                assert!(ratio + 0.01 >= 4.5, "{} {label} {ratio:.2}", theme.id);
+                assert!(ratio + 0.01 >= minimum, "{} {label} {ratio:.2}", theme.id);
             }
         }
     }

@@ -43,9 +43,13 @@ if (Test-Path $compatStage) { Remove-Item -Recurse -Force $compatStage }
 New-Item -ItemType Directory -Path $compatStage | Out-Null
 Copy-Item (Join-Path $root "target\release\BlenheimProSetup.exe") (Join-Path $compatStage "DoogleProSetup.exe")
 Compress-Archive -Path (Join-Path $compatStage "DoogleProSetup.exe") -DestinationPath $compat
-Get-FileHash $zip -Algorithm SHA256 | Format-List
-Get-FileHash $setup -Algorithm SHA256 | Format-List
-Get-FileHash $compat -Algorithm SHA256 | Format-List
+$sums = Join-Path $root "dist\SHA256SUMS-windows.txt"
+@(
+  "{0}  {1}" -f (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower(), (Split-Path $zip -Leaf)
+  "{0}  {1}" -f (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower(), (Split-Path $setup -Leaf)
+  "{0}  {1}" -f (Get-FileHash $compat -Algorithm SHA256).Hash.ToLower(), (Split-Path $compat -Leaf)
+) | Set-Content -Path $sums -Encoding ascii
+Get-Content $sums
 Write-Output "Wrote $zip"
 Write-Output "Wrote $setup"
 Write-Output "Wrote $compat"

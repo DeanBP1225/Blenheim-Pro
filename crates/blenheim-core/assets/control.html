@@ -168,6 +168,7 @@
         <label class="check"><input id="hw" type="checkbox"> Hardware acceleration</label>
         <label class="check"><input id="bar" type="checkbox"> Bookmark bar</label>
         <label class="check"><input id="restore" type="checkbox" checked> Continue where you left off</label>
+        <p class="sub" id="restore-note"></p>
         <label for="profile">Chromium profile</label>
         <input id="profile" type="text" spellcheck="false">
         <label for="manifest">Blenheim Pro beta manifest URL</label>
@@ -346,6 +347,7 @@
       document.getElementById("hw").checked = !!status.hardware_acceleration;
       document.getElementById("bar").checked = !!status.bookmark_bar;
       document.getElementById("restore").checked = status.restore_on_startup !== false;
+      document.getElementById("restore-note").textContent = status.restore_note || "";
       document.getElementById("profile").value = status.profile || "Default";
       document.getElementById("manifest").value = status.app_update_manifest_url || "";
       document.getElementById("ublock").checked = !!status.ublock.enabled;

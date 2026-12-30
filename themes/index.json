@@ -6,14 +6,14 @@
       "name": "Forest Canopy",
       "description": "Deep forest green with pale leaf text.",
       "manifest": "forest-canopy/manifest.json",
-      "sha256": "d4818d21cfb749bfcf3b61d26312d92da4e561e674971fa5f272cd37ffb8a473"
+      "sha256": "34cb5d20f30e8654ef0e7d4ec952d71a8fe412220f232c3ad65607e5d518f4ce"
     },
     {
       "id": "ocean-slate",
       "name": "Ocean Slate",
       "description": "Slate blue chrome with a cool sea accent.",
       "manifest": "ocean-slate/manifest.json",
-      "sha256": "bf311ce7e7130bc58a06a34de5d321994bb4f6546d780683a11dd396aa262cef"
+      "sha256": "be7a9f7b031df7849b49ecad76c5c6316ab257a5333d14dab71be0e261422042"
     }
   ]
 }
